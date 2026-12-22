@@ -35,11 +35,14 @@ func sysfolder() string {
 func powershell(ctx context.Context, script, verify string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(sysfolder(), "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
+	home := filepath.Join(sysfolder(), "WindowsPowerShell", "v1.0")
+	cmd := exec.CommandContext(ctx, filepath.Join(home, "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Dir = sysfolder()
+	// Only use modules from Windows PowerShell, even when run from pwsh 7.
+	cmd.Env = append(os.Environ(), "PSModulePath="+filepath.Join(home, "Modules"))
 	if verify != "" {
-		cmd.Env = append(os.Environ(), "CROWMAKES_VERIFY_FILE="+verify)
+		cmd.Env = append(cmd.Env, "CROWMAKES_VERIFY_FILE="+verify)
 	}
 	data, err := cmd.Output()
 	if ctx.Err() != nil {
@@ -47,7 +50,10 @@ func powershell(ctx context.Context, script, verify string) ([]byte, error) {
 	}
 	if err != nil {
 		if e, ok := err.(*exec.ExitError); ok {
-			a := strings.TrimSpace(strings.SplitN(string(e.Stderr), "\n", 2)[0])
+			a := strings.TrimSpace(strings.SplitN(string(e.Stderr), "\nAt line:", 2)[0])
+			if len(a) > 500 {
+				a = a[:500]
+			}
 			if a != "" {
 				return nil, errors.New(a)
 			}
@@ -281,7 +287,7 @@ func flashUSB(ctx context.Context, want USB, b BIOS, notify Notify) (string, err
 func signGPU(ctx context.Context, file, key string) error {
 	data, e := powershell(ctx, signPS, file)
 	if e != nil {
-		return errors.New("assinatura do fabricante não confirmada")
+		return fmt.Errorf("assinatura do fabricante não confirmada (%v)", e)
 	}
 	name := strings.ToLower(strings.TrimSpace(string(data)))
 	if key == "nvidia" && name == "nvidia corporation" || key == "amd" && (name == "advanced micro devices, inc." || name == "advanced micro devices inc." || name == "advanced micro devices, inc") {

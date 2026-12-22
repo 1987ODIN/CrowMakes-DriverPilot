@@ -5,7 +5,7 @@ $os = Get-CimInstance Win32_OperatingSystem
 $bios = Get-CimInstance Win32_BIOS
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $attached = @{}
-foreach ($item in (Get-CimInstance Win32_PnPEntity -Property DeviceID,Name,HardwareID,PNPClass,Present,ConfigManagerErrorCode)) {
+foreach ($item in (Get-CimInstance Win32_PnPEntity -Property DeviceID,Name,HardwareID,CompatibleID,PNPClass,Present,ConfigManagerErrorCode)) {
     if (!$item.DeviceID -or $item.Present -eq $false) { continue }
     if ($item.PNPClass -in 'Net','MEDIA','Bluetooth','Display','System','SoftwareComponent' -or $item.ConfigManagerErrorCode -eq 28) {
         $attached[$item.DeviceID] = $item
@@ -20,11 +20,19 @@ $hardware = @(foreach ($item in $attached.Values) {
     $driver = $drivers[$item.DeviceID]
     $name = $driver.DeviceName
     if (!$name) { $name = $item.Name }
+    # Windows can put the exact PCI vendor/device pair (and its revision)
+    # in CompatibleID. Never use a class-only or vendor-only match.
+    $ids = @($item.HardwareID | Where-Object { $_ -is [string] -and $_ -match '^(PCI|USB|ACPI|INTELAUDIO|HDAUDIO)\\' })
+    foreach ($candidate in $item.CompatibleID) {
+        if ($candidate -match '^PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(&REV_[0-9A-F]{2})?$' -and $candidate -notin $ids) {
+            $ids += $candidate
+        }
+    }
     [pscustomobject]@{
         Name=[string]$name
         Class=[string]$item.PNPClass
         Code=[int]$item.ConfigManagerErrorCode
-        IDs=@($item.HardwareID | Where-Object { $_ -is [string] -and $_ -match '^(PCI|USB|ACPI|INTELAUDIO|HDAUDIO)\\' })
+        IDs=$ids
         Inf=[string]$driver.InfName
         Version=[string]$driver.DriverVersion
         Provider=[string]$driver.DriverProviderName

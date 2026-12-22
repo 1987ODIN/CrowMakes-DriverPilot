@@ -90,3 +90,43 @@ func TestVendorArchives(t *testing.T) {
 		t.Logf("CATALOGO imagem validada %s", filepath.Base(image))
 	})
 }
+
+// Both self-extractors can be large. Only fetch them on an explicit test run.
+// Use synthetic hardware IDs. Do not start the downloaded EXEs or install INFs.
+func TestGraphicsArchives(t *testing.T) {
+	if os.Getenv("DRIVERPILOT_CHECK_GRAPHICS") != "1" {
+		t.Skip("teste de pacotes de vídeo opcional")
+	}
+	for _, card := range []Device{
+		{Name: "NVIDIA GeForce RTX 3090", Class: "Display", Version: "31.0.15.0000", IDs: []string{"PCI\\VEN_10DE&DEV_2204"}},
+		{Name: "AMD Radeon RX 7900 XTX", Class: "Display", Version: "31.0.12000.0", IDs: []string{"PCI\\VEN_1002&DEV_744C&REV_C8", "PCI\\VEN_1002&DEV_744C"}},
+	} {
+		t.Run(card.Name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 210*time.Second)
+			defer cancel()
+			r, ok := gpuRow(ctx, mockPC(), card)
+			if !ok || !r.CanInstall {
+				t.Skipf("SERVICO sem atualização para %s (%s)", card.Name, r.Info)
+			}
+			note := func(s string) {
+				if !strings.HasPrefix(s, "A transferir") {
+					t.Log(s)
+				}
+			}
+			dir, err := downloadGPU(ctx, r.Package, t.TempDir(), note, signGPU)
+			if err != nil {
+				t.Skipf("SERVICO pacote de vídeo %s indisponível ou bloqueado (%v)", card.Name, err)
+			}
+			inf, cat, err := findINF(dir, r)
+			if err != nil {
+				t.Errorf("SERVICO %s correspondência: %v", card.Name, err)
+				return
+			}
+			if err = verifyINF(inf, cat); err != nil {
+				t.Errorf("SERVICO %s assinatura: %v", card.Name, err)
+				return
+			}
+			t.Logf("CATALOGO vídeo %s %s validado %s", card.Name, r.New, filepath.Base(inf))
+		})
+	}
+}
