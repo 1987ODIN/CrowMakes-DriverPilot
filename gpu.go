@@ -305,7 +305,7 @@ func verifiedVendorName(key, name string) bool {
 		name = name[1 : len(name)-1]
 	}
 	return key == "nvidia" && strings.EqualFold(name, "NVIDIA Corporation") ||
-		key == "amd" && rx("^Advanced Micro Devices,? Inc[.]?$").MatchString(name)
+		key == "amd" && (strings.EqualFold(name, "Advanced Micro Devices") || rx("^Advanced Micro Devices,? Inc[.]?$").MatchString(name))
 }
 
 // Read the signed self-extractor as an archive. Never run its installer.

@@ -128,7 +128,7 @@ func TestGraphicsArchives(t *testing.T) {
 			}
 			dir, err := downloadGPU(ctx, r.Package, t.TempDir(), note, signGPU)
 			if err != nil {
-				t.Skipf("SERVICO pacote de vídeo %s indisponível ou bloqueado (%v)", card.Name, err)
+				t.Fatalf("SERVICO pacote de vídeo %s indisponível ou bloqueado (%v)", card.Name, err)
 			}
 			inf, cat, err := findINF(dir, r)
 			if err != nil {

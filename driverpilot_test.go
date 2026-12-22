@@ -286,7 +286,7 @@ func TestGPUArchive(t *testing.T) {
 	}
 }
 func TestGraphicsPublisher(t *testing.T) {
-	for _, s := range []string{"Advanced Micro Devices, Inc.", "Advanced Micro Devices Inc", "\"Advanced Micro Devices, Inc.\""} {
+	for _, s := range []string{"Advanced Micro Devices", "Advanced Micro Devices, Inc.", "Advanced Micro Devices Inc", "\"Advanced Micro Devices, Inc.\""} {
 		if !verifiedVendorName("amd", s) || verifiedVendorName("nvidia", s) {
 			t.Fatal(s)
 		}
