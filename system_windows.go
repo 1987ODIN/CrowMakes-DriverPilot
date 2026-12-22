@@ -78,16 +78,44 @@ func volumes(ctx context.Context) ([]USB, error) {
 	}
 	return v, nil
 }
-func signed(ctx context.Context, file string, intel bool) error {
+
+// SetupVerifyInfFileW verifies membership of this INF in its signed catalog.
+// Refuse a generic Authenticode-only result or a different catalog.
+func verifyINF(inf, cat string) error {
+	var info struct {
+		Size                     uint32
+		Catalog, Signer, Version [260]uint16
+		Score                    uint32
+	}
+	info.Size = uint32(unsafe.Sizeof(info))
+	verify := syscall.NewLazyDLL(filepath.Join(sysfolder(), "setupapi.dll")).NewProc("SetupVerifyInfFileW")
+	if err := verify.Find(); err != nil {
+		return err
+	}
+	path, err := syscall.UTF16PtrFromString(inf)
+	if err != nil {
+		return err
+	}
+	ok, _, code := verify.Call(uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&info)))
+	if ok == 0 {
+		return fmt.Errorf("o Windows não validou o INF %s no catálogo (%v)", filepath.Base(inf), code)
+	}
+	catalog := syscall.UTF16ToString(info.Catalog[:])
+	if !strings.EqualFold(filepath.Base(catalog), filepath.Base(cat)) {
+		return errors.New("o catálogo assinado não corresponde ao INF")
+	}
+	name := strings.TrimSpace(syscall.UTF16ToString(info.Signer[:]))
+	if !strings.EqualFold(name, "Microsoft Windows Hardware Compatibility Publisher") && !strings.EqualFold(name, "Microsoft Windows") {
+		return fmt.Errorf("assinatura inesperada para o INF (%s)", name)
+	}
+	return nil
+}
+func signedIntel(ctx context.Context, file string) error {
 	data, err := powershell(ctx, signPS, file)
 	if err != nil {
-		return errors.New("o Windows não confirmou a assinatura digital")
+		return fmt.Errorf("assinatura do instalador Intel não confirmada (%v)", err)
 	}
-	s := strings.TrimSpace(string(data))
-	if intel && s == "Intel Corporation" {
-		return nil
-	}
-	if !intel && (s == "Microsoft Windows Hardware Compatibility Publisher" || s == "Microsoft Windows" || s == "Microsoft Windows Third Party Component CA") {
+	if strings.EqualFold(strings.TrimSpace(string(data)), "Intel Corporation") {
 		return nil
 	}
 	return errors.New("editor da assinatura fora da lista permitida")
@@ -158,7 +186,7 @@ func install(ctx context.Context, owner uintptr, r Row, root string) (string, er
 		if err != nil || len(files) != 1 {
 			return "", errors.New("sem instalador Intel inequívoco. O pacote ficou extraído")
 		}
-		if err = signed(ctx, files[0], true); err != nil {
+		if err = signedIntel(ctx, files[0]); err != nil {
 			return "", err
 		}
 		if !ask(owner, "Instalador Intel", r.Name+" "+r.New+"\n\nAbrir o instalador oficial assinado pela Intel? Confere os componentes propostos antes de continuar.") {
@@ -170,7 +198,7 @@ func install(ctx context.Context, owner uintptr, r Row, root string) (string, er
 		if e != nil {
 			return "", e
 		}
-		if e = signed(ctx, cat, false); e != nil {
+		if e = verifyINF(inf, cat); e != nil {
 			return "", e
 		}
 		if ctx.Err() != nil {

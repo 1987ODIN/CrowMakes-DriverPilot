@@ -24,7 +24,7 @@ func TestReadOnlyWindows(t *testing.T) {
 	if _, err = volumes(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = powershell(ctx, "[void][scriptblock]::Create($env:CROWMAKES_VERIFY_FILE)", signPS); err != nil {
+	if _, err = powershell(ctx, signPS, filepath.Join(sysfolder(), "WindowsPowerShell", "v1.0", "powershell.exe")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -56,10 +56,23 @@ func TestVendorArchives(t *testing.T) {
 		if e != nil {
 			t.Fatalf("SERVICO falha INF do catálogo MSI: %v", e)
 		}
-		if e = signed(ctx, cat, false); e != nil {
+		if e = verifyINF(inf, cat); e != nil {
 			t.Fatalf("SERVICO falha de assinatura: %v", e)
 		}
 		t.Logf("CATALOGO Ethernet validado %s %s", r[0].New, filepath.Base(inf))
+		copy, err := os.OpenFile(inf, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = copy.WriteString("\r\n; altered test fixture\r\n")
+		copy.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if verifyINF(inf, cat) == nil {
+			t.Fatal("INF modificado aceite")
+		}
+		t.Log("CATALOGO INF modificado rejeitado")
 	})
 	t.Run("Imagem", func(t *testing.T) {
 		b, e := readBIOS(ctx, i)
