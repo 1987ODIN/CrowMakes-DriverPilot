@@ -274,7 +274,7 @@ func TestGPUArchive(t *testing.T) {
 	os.WriteFile(src, append(make([]byte, (1<<20)+64), content...), 0600)
 	for k, f := range map[string]string{"nvidia": "Display.Driver/sample.inf", "amd": "Packages/Drivers/Display/fake/s.inf"} {
 		root := filepath.Join(tmp, k)
-		if e = extractGPU(context.Background(), src, root, k); e != nil {
+		if e = extractGPU(context.Background(), src, root, k, nil); e != nil {
 			t.Fatal(e)
 		}
 		if _, e = os.Stat(filepath.Join(root, filepath.FromSlash(f))); e != nil {
@@ -282,6 +282,18 @@ func TestGPUArchive(t *testing.T) {
 		}
 		if _, e = os.Stat(filepath.Join(root, "optional", "extra.txt")); !os.IsNotExist(e) {
 			t.Fatal("extra file extracted")
+		}
+	}
+}
+func TestGraphicsPublisher(t *testing.T) {
+	for _, s := range []string{"Advanced Micro Devices, Inc.", "Advanced Micro Devices Inc", "\"Advanced Micro Devices, Inc.\""} {
+		if !verifiedVendorName("amd", s) || verifiedVendorName("nvidia", s) {
+			t.Fatal(s)
+		}
+	}
+	for _, s := range []string{"Fake Advanced Micro Devices Inc.", "Advanced Micro Devices, Inc. Software", "AMD", "NVIDIA Corporation", ""} {
+		if verifiedVendorName("amd", s) {
+			t.Fatal(s)
 		}
 	}
 }

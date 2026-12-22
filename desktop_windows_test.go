@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,6 +92,17 @@ func TestVendorArchives(t *testing.T) {
 	})
 }
 
+// Windows can retain a handle on a large catalog after signature checks.
+// Let that handle close before the test runner removes temporary files.
+func TestVerifyIsolatedCatalog(t *testing.T) {
+	if os.Getenv("DRIVERPILOT_CATALOG_CHILD") != "1" {
+		return
+	}
+	if err := verifyINF(os.Getenv("DRIVERPILOT_TEST_INF"), os.Getenv("DRIVERPILOT_TEST_CAT")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Both self-extractors can be large. Only fetch them on an explicit test run.
 // Use synthetic hardware IDs. Do not start the downloaded EXEs or install INFs.
 func TestGraphicsArchives(t *testing.T) {
@@ -102,14 +114,15 @@ func TestGraphicsArchives(t *testing.T) {
 		{Name: "AMD Radeon RX 7900 XTX", Class: "Display", Version: "31.0.12000.0", IDs: []string{"PCI\\VEN_1002&DEV_744C&REV_C8", "PCI\\VEN_1002&DEV_744C"}},
 	} {
 		t.Run(card.Name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 210*time.Second)
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
 			defer cancel()
 			r, ok := gpuRow(ctx, mockPC(), card)
 			if !ok || !r.CanInstall {
 				t.Skipf("SERVICO sem atualização para %s (%s)", card.Name, r.Info)
 			}
 			note := func(s string) {
-				if !strings.HasPrefix(s, "A transferir") {
+				if !strings.HasPrefix(s, "A transferir") && !strings.HasPrefix(s, "A extrair o driver") {
 					t.Log(s)
 				}
 			}
@@ -122,8 +135,14 @@ func TestGraphicsArchives(t *testing.T) {
 				t.Errorf("SERVICO %s correspondência: %v", card.Name, err)
 				return
 			}
-			if err = verifyINF(inf, cat); err != nil {
-				t.Errorf("SERVICO %s assinatura: %v", card.Name, err)
+			bin, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(ctx, bin, "-test.run=^TestVerifyIsolatedCatalog$")
+			cmd.Env = append(os.Environ(), "DRIVERPILOT_CATALOG_CHILD=1", "DRIVERPILOT_TEST_INF="+inf, "DRIVERPILOT_TEST_CAT="+cat)
+			if result, e := cmd.CombinedOutput(); e != nil {
+				t.Errorf("SERVICO %s assinatura: %v %s", card.Name, e, result)
 				return
 			}
 			t.Logf("CATALOGO vídeo %s %s validado %s", card.Name, r.New, filepath.Base(inf))

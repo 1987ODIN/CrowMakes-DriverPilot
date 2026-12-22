@@ -289,9 +289,9 @@ func signGPU(ctx context.Context, file, key string) error {
 	if e != nil {
 		return fmt.Errorf("assinatura do fabricante não confirmada (%v)", e)
 	}
-	name := strings.ToLower(strings.TrimSpace(string(data)))
-	if key == "nvidia" && name == "nvidia corporation" || key == "amd" && (name == "advanced micro devices, inc." || name == "advanced micro devices inc." || name == "advanced micro devices, inc") {
+	name := strings.TrimSpace(string(data))
+	if verifiedVendorName(key, name) {
 		return nil
 	}
-	return errors.New("editor da assinatura diferente do fabricante da gráfica")
+	return fmt.Errorf("editor da assinatura diferente do fabricante da gráfica (%q)", name)
 }

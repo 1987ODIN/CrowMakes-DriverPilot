@@ -300,8 +300,16 @@ func gpuRow(ctx context.Context, inv Inventory, d Device) (Row, bool) {
 	return r, true
 }
 
+func verifiedVendorName(key, name string) bool {
+	if len(name) > 1 && name[0] == '"' && name[len(name)-1] == '"' {
+		name = name[1 : len(name)-1]
+	}
+	return key == "nvidia" && strings.EqualFold(name, "NVIDIA Corporation") ||
+		key == "amd" && rx("^Advanced Micro Devices,? Inc[.]?$").MatchString(name)
+}
+
 // Read the signed self-extractor as an archive. Never run its installer.
-func extractGPU(ctx context.Context, archive, root, key string) error {
+func extractGPU(ctx context.Context, archive, root, key string, notify Notify) error {
 	srcFile, err := os.Open(archive)
 	if err != nil {
 		return err
@@ -347,6 +355,7 @@ func extractGPU(ctx context.Context, archive, root, key string) error {
 	defer d.Close()
 	limit := uint64(6 << 30)
 	count := 0
+	var last time.Time
 	for _, file := range ar.File {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -391,6 +400,10 @@ func extractGPU(ctx context.Context, archive, root, key string) error {
 		}
 		if n != int64(file.UncompressedSize) {
 			return errors.New("extração incompleta")
+		}
+		if notify != nil && time.Since(last) > 500*time.Millisecond {
+			notify(fmt.Sprintf("A extrair o driver de vídeo  ·  %.1f MB  ·  %d ficheiros", float64((6<<30)-limit)/1e6, count))
+			last = time.Now()
 		}
 	}
 	if count == 0 {
@@ -465,7 +478,7 @@ func downloadGPU(ctx context.Context, p Package, folder string, notify Notify, v
 	}
 	notify("A extrair apenas os ficheiros do controlador gráfico…")
 	root := filepath.Join(work, "Video")
-	if e = extractGPU(ctx, exe, root, p.Key); e != nil {
+	if e = extractGPU(ctx, exe, root, p.Key, notify); e != nil {
 		return "", e
 	}
 	os.Remove(exe)
