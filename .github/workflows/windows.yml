@@ -13,6 +13,7 @@ jobs:
       CGO_ENABLED: '0'
       DRIVERPILOT_CHECK_WINDOWS: '1'
       DRIVERPILOT_CHECK_FEEDS: '1'
+      DRIVERPILOT_CHECK_PACKAGES: '1'
     steps:
       - uses: actions/checkout@v4
         with:

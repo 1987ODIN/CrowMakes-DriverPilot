@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"os"
-	"strings"
+
 	"testing"
 	"time"
 )
@@ -41,18 +41,6 @@ func TestPublicCatalogs(t *testing.T) {
 				t.Fatal("placa não identificada")
 			}
 			if !r.CanSave {
-				if r.Key == "nvidia" {
-					// Show only matching public product XML in developer diagnostics.
-					b, err := metadata(ctx, nvProducts, "nvidia")
-					if err == nil {
-						body := decodeINF(b)
-						i := strings.Index(body, "3090")
-						t.Logf("CATALOGO NVIDIA XML %d bytes, modelo no índice %d", len(b), i)
-						if i >= 0 && strings.Contains(body, "LookupValue") {
-							t.Logf("CATALOGO linha do modelo %q", body[max(0, i-110):min(len(body), i+165)])
-						}
-					}
-				}
 				t.Skipf("SERVICO %s", r.Info)
 			}
 			t.Logf("CATALOGO %s: %s", r.Source, r.New)

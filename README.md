@@ -64,7 +64,7 @@ go vet ./...
 go build -trimpath -ldflags="-s -w -H=windowsgui" -o CrowMakes-DriverPilot.exe .
 ~~~
 
-Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. As sondagens opcionais dos catálogos consultam as fontes oficiais com modelos de exemplo, sem descarregar drivers. Um serviço indisponível fica assinalado como teste ignorado.\n\n## Referências
+Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. Os testes de integração usam modelos de exemplo. No GitHub consultam os catálogos oficiais e verificam em pastas temporárias o ZIP do controlador de rede e a imagem de BIOS. Não executam instaladores nem escrevem em pens. Um serviço indisponível fica assinalado como teste ignorado.\n\n## Referências
 
 - [MSI PRO Z790-A MAX WIFI](https://www.msi.com/Motherboard/PRO-Z790-A-MAX-WIFI/support#driver) e [Microsoft PnPUtil](https://learn.microsoft.com/windows-hardware/drivers/devtest/pnputil-command-syntax).
 - [NVIDIA GeForce](https://www.nvidia.com/en-us/geforce/drivers/) e [AMD Radeon](https://www.amd.com/en/support/download/drivers.html).
