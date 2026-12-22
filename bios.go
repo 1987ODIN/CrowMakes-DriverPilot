@@ -157,6 +157,27 @@ func copyFlash(image, root string, b BIOS) (string, error) {
 	if err := os.Mkdir(dest, 0755); err != nil {
 		return "", fmt.Errorf("não criei %s. Verifica se já existe uma pasta com esse nome ou se a pen está protegida", b.Version)
 	}
+	// Include the release notes supplied alongside the image, never an installer.
+	entries, err := os.ReadDir(filepath.Dir(image))
+	if err != nil {
+		return "", err
+	}
+	for _, f := range entries {
+		ext := strings.ToLower(filepath.Ext(f.Name()))
+		if !f.Type().IsRegular() || ext != ".txt" && ext != ".pdf" {
+			continue
+		}
+		src := filepath.Join(filepath.Dir(image), f.Name())
+		if _, err = safeName(f.Name()); err != nil {
+			return "", err
+		}
+		if _, err = copyVerified(src, dest); err != nil {
+			return "", err
+		}
+	}
+	return copyVerified(image, dest)
+}
+func copyVerified(image, dest string) (string, error) {
 	target := filepath.Join(dest, filepath.Base(image))
 	tmp := target + ".part"
 	in, err := os.Open(image)

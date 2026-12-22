@@ -221,6 +221,7 @@ func TestSimulatedUSB(t *testing.T) {
 	}
 	os.Remove(filepath.Join(src, "E7E07IMS.AB0"))
 	create("E7E07IMS.MB0")
+	os.WriteFile(filepath.Join(src, "notas.txt"), []byte("MSI"), 0600)
 	path, e := pickImage(src, b)
 	if e != nil {
 		t.Fatal(e)
@@ -228,6 +229,9 @@ func TestSimulatedUSB(t *testing.T) {
 	out, e := copyFlash(path, usb, b)
 	if e != nil || filepath.Base(out) != "E7E07IMS.MB0" {
 		t.Fatal(out, e)
+	}
+	if raw, e := os.ReadFile(filepath.Join(filepath.Dir(out), "notas.txt")); e != nil || string(raw) != "MSI" {
+		t.Fatal("release notes")
 	}
 	if _, e = copyFlash(path, usb, b); e == nil {
 		t.Fatal("overwrite")
@@ -240,6 +244,10 @@ func TestGPU(t *testing.T) {
 	xml := []byte("<LookupValueSearch><LookupValues><LookupValue><Name>GeForce RTX 3090</Name><ParentID>123</ParentID><Value>456</Value></LookupValue></LookupValues></LookupValueSearch>")
 	if a, b, e := nvProduct(xml, "NVIDIA GeForce RTX 3090"); e != nil || a != "123" || b != "456" {
 		t.Fatal(a, b, e)
+	}
+	alt := []byte("<?xml version=\"1.0\" encoding=\"utf-16\"?><LookupValueSearch><LookupValues><LookupValue ParentID=\"123\" Value=\"456\" Name=\"GeForce%20RTX%203090\"/></LookupValues></LookupValueSearch>")
+	if a, b, e := nvProduct(alt, "GeForce RTX 3090"); e != nil || a != "123" || b != "456" {
+		t.Fatal(e)
 	}
 	if _, _, e := nvProduct(xml, "NVIDIA GeForce RTX 3090 Ti"); e == nil {
 		t.Fatal("not Ti")
@@ -263,7 +271,7 @@ func TestGPUArchive(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	src := filepath.Join(tmp, "sample.bin")
-	os.WriteFile(src, append([]byte("SFX header test"), content...), 0600)
+	os.WriteFile(src, append(make([]byte, (1<<20)+64), content...), 0600)
 	for k, f := range map[string]string{"nvidia": "Display.Driver/sample.inf", "amd": "Packages/Drivers/Display/fake/s.inf"} {
 		root := filepath.Join(tmp, k)
 		if e = extractGPU(context.Background(), src, root, k); e != nil {

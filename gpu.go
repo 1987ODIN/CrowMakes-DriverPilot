@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -96,41 +97,73 @@ func normGPU(name string) string {
 	return strings.Join(strings.Fields(name), " ")
 }
 func nvProduct(data []byte, name string) (string, string, error) {
-	type product struct{ Name, Value, ParentID string }
-	dec := xml.NewDecoder(strings.NewReader(string(data)))
+	// Both attributes and child elements occur in NVIDIA lookup exports.
+	body := decodeINF(data)
+	if pos := strings.Index(body, "?>"); pos >= 0 && pos < 250 {
+		body = body[pos+2:]
+	}
+	dec := xml.NewDecoder(strings.NewReader(body))
 	dec.Strict = false
-	var a, b string
 	num := regexp.MustCompile("^[0-9]{1,7}$")
+	var a, b string
+	count := 0
 	for {
 		tok, err := dec.Token()
 		if err != nil {
 			break
 		}
 		elem, ok := tok.(xml.StartElement)
-		if !ok || elem.Name.Local != "LookupValue" {
+		if !ok || !strings.EqualFold(elem.Name.Local, "LookupValue") {
 			continue
 		}
-		var p product
-		if dec.DecodeElement(&p, &elem) != nil || normGPU(p.Name) != normGPU(name) {
+		count++
+		fields := map[string]string{}
+		for _, att := range elem.Attr {
+			fields[strings.ToLower(att.Name.Local)] = strings.TrimSpace(att.Value)
+		}
+		for {
+			t, e := dec.Token()
+			if e != nil {
+				break
+			}
+			if end, ok := t.(xml.EndElement); ok && end.Name == elem.Name {
+				break
+			}
+			if start, ok := t.(xml.StartElement); ok {
+				var val string
+				if dec.DecodeElement(&val, &start) == nil {
+					fields[strings.ToLower(start.Name.Local)] = strings.TrimSpace(val)
+				}
+			}
+		}
+		n, e := url.QueryUnescape(fields["name"])
+		if e != nil {
 			continue
 		}
-		if !num.MatchString(p.ParentID) || !num.MatchString(p.Value) {
+		if normGPU(n) != normGPU(name) {
 			continue
 		}
-		if b != "" && p.Value != b {
+		series, part := fields["parentid"], fields["value"]
+		if !num.MatchString(series) || !num.MatchString(part) {
+			continue
+		}
+		if b != "" && (part != b || series != a) {
 			return "", "", errors.New("modelo NVIDIA ambíguo")
 		}
-		a, b = p.ParentID, p.Value
+		a, b = series, part
 	}
 	if a == "" {
-		return "", "", errors.New("modelo NVIDIA sem correspondência exata")
+		return "", "", fmt.Errorf("modelo NVIDIA sem correspondência exata (%d entradas)", count)
 	}
 	return a, b, nil
 }
 func nvPackage(data []byte) (Package, error) {
 	var response struct {
 		IDS []struct {
-			DownloadInfo struct{ Version, DownloadURL, ReleaseDateTime string }
+			DownloadInfo struct {
+				Version, DownloadURL string
+				ReleaseDateTime      any
+			}
 		}
 	}
 	if err := json.Unmarshal(data, &response); err != nil {
@@ -144,7 +177,7 @@ func nvPackage(data []byte) (Package, error) {
 			continue
 		}
 		if p.Key == "" || cmp(d.Version, p.Version) > 0 {
-			p = Package{Key: "nvidia", Title: "GeForce Game Ready WHQL", URL: link, Version: d.Version, Released: d.ReleaseDateTime}
+			p = Package{Key: "nvidia", Title: "GeForce Game Ready WHQL", URL: link, Version: d.Version, Released: fmt.Sprint(d.ReleaseDateTime)}
 		}
 	}
 	if p.Key == "" {
@@ -166,7 +199,11 @@ func nvDriver(ctx context.Context, d Device) (Package, error) {
 	if e != nil {
 		return Package{}, e
 	}
-	return nvPackage(reply)
+	p, e := nvPackage(reply)
+	if e != nil {
+		return p, fmt.Errorf("%w (série %s, produto %s)", e, a, b)
+	}
+	return p, nil
 }
 func nvMarketing(s string) string {
 	p := strings.Split(s, ".")
@@ -265,11 +302,41 @@ func gpuRow(ctx context.Context, inv Inventory, d Device) (Row, bool) {
 
 // Read the signed self-extractor as an archive. Never run its installer.
 func extractGPU(ctx context.Context, archive, root, key string) error {
-	ar, err := sevenzip.OpenReader(archive)
+	srcFile, err := os.Open(archive)
 	if err != nil {
-		return errors.New("o instalador assinado não tem um arquivo 7z reconhecido")
+		return err
 	}
-	defer ar.Close()
+	defer srcFile.Close()
+	st, err := srcFile.Stat()
+	if err != nil {
+		return err
+	}
+	ar, err := sevenzip.NewReader(srcFile, st.Size())
+	if err != nil {
+		// Some signed SFX files start the 7z data after a large launcher.
+		prefix, readErr := io.ReadAll(io.LimitReader(srcFile, 32<<20))
+		if readErr != nil {
+			return readErr
+		}
+		signature := []byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c}
+		off := 0
+		for tries := 0; tries < 24 && off < len(prefix); tries++ {
+			pos := bytes.Index(prefix[off:], signature)
+			if pos < 0 {
+				break
+			}
+			off += pos
+			size := st.Size() - int64(off)
+			ar, err = sevenzip.NewReader(io.NewSectionReader(srcFile, int64(off), size), size)
+			if err == nil {
+				break
+			}
+			off += len(signature)
+		}
+		if err != nil {
+			return errors.New("o instalador assinado não tem um arquivo 7z reconhecido")
+		}
+	}
 	if err = os.Mkdir(root, 0700); err != nil {
 		return err
 	}
