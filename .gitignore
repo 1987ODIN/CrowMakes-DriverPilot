@@ -1,0 +1,6 @@
+*.exe
+*.zip
+*.test
+DriverPilot-Dados/
+Drivers-*.txt
+dist/

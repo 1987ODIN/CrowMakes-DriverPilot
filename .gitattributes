@@ -1,0 +1,4 @@
+*.ps1 text eol=lf
+*.go text eol=lf
+*.cmd text eol=crlf
+*.json text eol=lf

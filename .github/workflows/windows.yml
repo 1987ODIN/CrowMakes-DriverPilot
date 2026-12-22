@@ -1,0 +1,47 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      CGO_ENABLED: '0'
+      DRIVERPILOT_CHECK_WINDOWS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go mod download
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -v ./...
+      - run: go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o CrowMakes-DriverPilot.exe .
+      - name: Confirmar abertura da janela
+        shell: pwsh
+        run: |
+          $p = Start-Process .\CrowMakes-DriverPilot.exe -PassThru
+          try {
+            if (!$p.WaitForInputIdle(15000)) { throw "A janela não respondeu" }
+            Start-Sleep -Seconds 6
+            $p.Refresh()
+            if ($p.HasExited -or !$p.MainWindowHandle -or !$p.Responding) { throw "Janela indisponível" }
+          } finally {
+            if (!$p.HasExited) { $p.Kill() }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrowMakes-DriverPilot-Windows-x64
+          path: |
+            CrowMakes-DriverPilot.exe
+            README.md
+            LICENSE
+            THIRD_PARTY.txt

@@ -1,0 +1,124 @@
+{
+  "status": {
+    "code": 200
+  },
+  "result": {
+    "category": "mb",
+    "title": "PRO Z790-A MAX WIFI",
+    "downloads": {
+      "System & Chipset Drivers": [
+        {
+          "download_id": 47465,
+          "download_url": "https://download.msi.com/dvr_exe/mb/intel_chipset_600_700.zip",
+          "download_title": "Intel Chipset Driver",
+          "download_size": 3365510,
+          "download_sha256": "SHA-256:a9fc88bccb655958199afd8dddfa8d03e72601618dc4dfa06efd756acc7d1986<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "10.1.20062.8627",
+          "download_release": "2026-04-15"
+        }
+      ],
+      "On-Board VGA Drivers": [
+        {
+          "download_id": 47466,
+          "download_url": "https://download.msi.com/dvr_exe/mb/intel_vga_adl.zip",
+          "download_title": "Intel SVGA Drivers",
+          "download_size": 1059293505,
+          "download_sha256": "SHA-256:b26a83c7507a17f64f4c827818cfdf3322f3c42c15aae501c722ee73a73620fd<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "32.0.101.6874",
+          "download_release": "2026-01-27"
+        }
+      ],
+      "LAN Drivers": [
+        {
+          "download_id": 49746,
+          "download_url": "https://download.msi.com/dvr_exe/mb/Intel_Network_inf_w11.zip",
+          "download_title": "Intel Network Drivers",
+          "download_size": 774960,
+          "download_sha256": "SHA-256:08dbcb394779f323dcfff113c067b6f1e26c0d8dc7a6d7341f94583c80a8e090<br>",
+          "os": "Win11 64",
+          "download_version": "2.1.5.10",
+          "download_release": "2026-09-14"
+        },
+        {
+          "download_id": 59762,
+          "download_url": "https://download.msi.com/dvr_exe/mb/qualcomm_ncm865_bt.zip",
+          "download_title": "Qualcomm NCM865 BlueTooth Drivers",
+          "download_size": 644793,
+          "download_sha256": "SHA-256:b5b0340893293fc3100164769c5764753f16064fc50e32ab7cfd2e80db712a06<br>",
+          "os": "Win11 64",
+          "download_version": "3.1.0.1262",
+          "download_release": "2025-06-09"
+        },
+        {
+          "download_id": 59763,
+          "download_url": "https://download.msi.com/dvr_exe/mb/qualcomm_ncm865_wifi.zip",
+          "download_title": "Qualcomm NCM865 WIFI Drivers",
+          "download_size": 5698416,
+          "download_sha256": "SHA-256:1886145f4fc9c9627becdc9a18403b9d3d4b9ddc715b024a8cdade02efa60fac<br>",
+          "os": "Win11 64",
+          "download_version": "3.1.0.1430",
+          "download_release": "2025-06-09"
+        }
+      ],
+      "On-Board Audio Drivers": [
+        {
+          "download_id": 39371,
+          "download_url": "https://download.msi.com/dvr_exe/mb/realtek_audio_USB_R.zip",
+          "download_title": "Realtek HD Universal Driver",
+          "download_size": 48965185,
+          "download_sha256": "SHA-256:c85e38e9f90410c6854f4bdf3c4eb10d70907e018a5a7fcd0bee795d47d21c58<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "6.4.0.2443",
+          "download_release": "2026-05-18"
+        }
+      ],
+      "On-Board SATA AHCI/RAID Drivers": [],
+      "Others Drivers": [
+        {
+          "download_id": 54212,
+          "download_url": "https://download.msi.com/dvr_exe/mb/intel_me_adl_16.1.zip",
+          "download_title": "Intel Management Engine Driver",
+          "download_size": 457659849,
+          "download_sha256": "SHA-256:69add14ecd93a79a981934a0db7b3686a474844395f8dcce7a73c831c39d12f9<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "2541.8.41.0",
+          "download_release": "2026-04-15"
+        },
+        {
+          "download_id": 60556,
+          "download_url": "https://download.msi.com/dvr_exe/mb/intel_dtt_rpl.zip",
+          "download_title": "Intel Dynamic Tuning Technology",
+          "download_size": 19704907,
+          "download_sha256": "SHA-256:938fbfde03eede46b741dd7d94a9c676db0b54851ef6fc64cdc218b77f0c426f<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "9.0.11911.64898",
+          "download_release": "2025-10-27"
+        },
+        {
+          "download_id": 54216,
+          "download_url": "https://download.msi.com/dvr_exe/mb/intel_gna_scoring_accelerator.zip",
+          "download_title": "Intel GNA Scoring Accelerator",
+          "download_size": 313795,
+          "download_sha256": "SHA-256:91a205a0b2b14eb94172c401e71836b4c69042d6012d57878beeda41eeba0089<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "3.05.00.1578",
+          "download_release": "2025-01-13"
+        },
+        {
+          "download_id": 54214,
+          "download_url": "https://download.msi.com/dvr_exe/mb/intel_Serial_IO_rpl.zip",
+          "download_title": "Intel Serial IO Drivers",
+          "download_size": 2726971,
+          "download_sha256": "SHA-256:b968046e04a23b503f07b9aa536fc6a7db2f9fe04744e8050fd8e08d7adf9a74<br>",
+          "os": "Win10 64,Win11 64",
+          "download_version": "30.100.2417.30",
+          "download_release": "2025-01-13"
+        }
+      ],
+      "type_title": [],
+      "os": []
+    }
+  }
+}
