@@ -8,7 +8,7 @@ Projeto iniciado por **Tiago · [1987ODIN](https://github.com/1987ODIN) / CrowMa
 
 ## Usar
 
-1. Extrai o ZIP da aplicação e abre **CrowMakes-DriverPilot.exe** numa pasta com permissão de escrita. Para criar o executável a partir do código, consulta «Compilar» abaixo.
+1. Obtém o ZIP **CrowMakes-DriverPilot-Windows-x64** em [Actions](https://github.com/1987ODIN/CrowMakes-DriverPilot/actions/workflows/windows.yml), na secção **Artifacts** de uma execução concluída com êxito. O GitHub pode pedir início de sessão. Extrai o ZIP da aplicação e abre **CrowMakes-DriverPilot.exe** numa pasta com permissão de escrita. Para criar o executável a partir do código, consulta «Compilar» abaixo.
 2. A verificação começa automaticamente. Confirma o modelo no topo da janela. A aplicação consulta os fabricantes por HTTPS. Não envia o inventário completo nem os números de série. As consultas da gráfica incluem o modelo ou o identificador de produto necessário para obter o pacote.
 3. Marca os drivers pretendidos. **Só transferir** verifica e extrai os pacotes. **Instalar seleção** pede confirmação, transfere os ficheiros, verifica a compatibilidade e solicita a instalação ao Windows. O Windows pode pedir autorização por driver. Guarda o trabalho antes de avançar. A rede ou o ecrã podem desligar-se por breves instantes.
 4. Usa **Verificar agora** para confirmar as versões, especialmente após um reinício. **Relatório** cria um TXT local com os resultados. Os pacotes e os relatórios ficam em **DriverPilot-Dados**, junto ao programa ou em Transferências se a pasta não permitir escrita. Podes apagar essa pasta após a utilização. Não publiques relatórios pessoais no repositório.
@@ -54,7 +54,7 @@ Em **catalog.go** estão a identidade da placa e as fontes. Em **bios.go** estã
 
 Com [Go](https://go.dev/dl/) 1.25.5 ou mais recente para Windows x64, executa **compilar.cmd** na pasta do código. O script verifica as dependências e executa os testes antes da compilação. Não precisas do Go para usar o executável pronto.
 
-Em PowerShell, na pasta do projeto,
+Para compilar pelo PowerShell, abre a pasta do projeto e executa os comandos seguintes.
 
 ~~~powershell
 go mod download
@@ -64,7 +64,7 @@ go vet ./...
 go build -trimpath -ldflags="-s -w -H=windowsgui" -o CrowMakes-DriverPilot.exe .
 ~~~
 
-## Referências
+Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. As sondagens opcionais dos catálogos consultam as fontes oficiais com modelos de exemplo, sem descarregar drivers. Um serviço indisponível fica assinalado como teste ignorado.\n\n## Referências
 
 - [MSI PRO Z790-A MAX WIFI](https://www.msi.com/Motherboard/PRO-Z790-A-MAX-WIFI/support#driver) e [Microsoft PnPUtil](https://learn.microsoft.com/windows-hardware/drivers/devtest/pnputil-command-syntax).
 - [NVIDIA GeForce](https://www.nvidia.com/en-us/geforce/drivers/) e [AMD Radeon](https://www.amd.com/en/support/download/drivers.html).
