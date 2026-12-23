@@ -47,14 +47,14 @@ func inspect(ctx context.Context, note Notify) (View, error) {
 	v.Live = boardErr == nil
 	if !v.Live {
 		v.Catalog, _ = parsePanel(reference)
-		v.Notes = append(v.Notes, "Catálogo MSI indisponível. Referência de 22/12/2026, só para consulta. "+boardErr.Error())
+		v.Notes = append(v.Notes, "Catálogo MSI indisponível. Referência de 22/12/2026, só para consulta. "+friendlyError(boardErr))
 		v.Source = "MSI offline · referência de 22/12/2026"
 	} else {
 		v.Source = "MSI · " + time.Now().Format("15:04")
 	}
 	if biosErr != nil {
 		v.Flash.Status = "Sem informação online da BIOS. Volta a verificar."
-		v.Notes = append(v.Notes, "BIOS · "+biosErr.Error())
+		v.Notes = append(v.Notes, "BIOS · "+friendlyError(biosErr))
 	}
 	v.Rows = append(extra, rowsFor(v)...)
 	if len(v.Rows) > 12 {
@@ -92,7 +92,7 @@ func outputDir() (string, error) {
 	}
 	return "", fmt.Errorf("usa uma pasta onde possas guardar ficheiros")
 }
-func report(v View) (string, error) {
+func report(v View, latest string) (string, error) {
 	root, e := outputDir()
 	if e != nil {
 		return "", e
@@ -101,18 +101,38 @@ func report(v View) (string, error) {
 	line := func(vals ...string) { s.WriteString(strings.Join(vals, "  |  ") + "\r\n") }
 	line("\uFEFF"+appName, build, time.Now().Format("02/01/2006 15:04"))
 	line(v.Inv.Board, v.Inv.OS)
-	line("Versão local da BIOS", display(v.Inv.BIOS), "Estável MSI", display(v.Flash.Version))
+	line("Processador", display(v.Inv.CPU))
+	line("Memória RAM", v.Inv.ram())
+	for _, m := range v.Inv.Memory {
+		line("Módulo", display(m.Slot), capacity(m.Capacity), m.label(), display(m.Maker), display(m.Part))
+	}
+	if latest != "" {
+		line()
+		line("Última operação desta sessão")
+		line(strings.ReplaceAll(latest, "\n", "\r\n"))
+		line()
+	}
+	line("Versão local da BIOS", v.Inv.biosText(), "Estável MSI", display(v.Flash.Version))
 	line(v.Flash.Status)
 	line()
-	line("Componente", "Instalado", "Publicado", "Origem", "Estado")
+	line("Controladores")
 	for _, r := range v.Rows {
-		line(r.Name, display(r.Current), display(r.New), r.Source, r.Status)
+		line()
+		line(r.Name + ". " + r.Status + ".")
+		local := r.Current
+		if local == "" {
+			local = "versão não identificada"
+		}
+		line("No computador: " + local + ". No catálogo " + r.Source + ": " + display(r.New) + ".")
 		if r.Driver.Version != "" {
 			line("    "+r.Driver.Name, r.Driver.Version, r.Driver.Inf)
 		}
 		if r.Info != "" {
 			line("    " + r.Info)
 		}
+	}
+	for _, d := range serialDevices(v.Inv) {
+		line("Serial IO", d.Name, d.Version, d.Inf)
 	}
 	for _, n := range v.Notes {
 		line(n)
@@ -146,65 +166,54 @@ func refreshRow(inv Inventory, r Row) (Row, error) {
 		}
 	} else {
 		for _, fresh := range msiRows(View{Inv: inv, Live: true, Catalog: map[string]Package{r.Key: r.Package}}) {
-			if fresh.Key == r.Key && fresh.CanInstall && fresh.Current == r.Current {
+			if fresh.Key == r.Key && fresh.CanInstall && fresh.Current == r.Current && (isIntelSetup(r.Key) || matchesDevice(fresh.Driver, r.Driver)) {
 				return fresh, nil
 			}
 		}
 	}
 	return Row{}, fmt.Errorf("o dispositivo ou a versão mudou. Volta a verificar")
 }
-func operate(ctx context.Context, owner uintptr, rows []Row, apply bool, note Notify) (string, string) {
+func operate(ctx context.Context, owner uintptr, rows []Row, apply bool, note Notify) batchResult {
 	dir, e := outputDir()
 	if e != nil {
-		return e.Error(), ""
+		return batchResult{text: e.Error()}
 	}
-	var results, dirs []string
-	for _, r := range rows {
-		if ctx.Err() != nil {
-			results = append(results, "Operação interrompida.")
-			break
-		}
-		if apply && !r.CanInstall || !apply && !r.CanSave {
-			continue
-		}
-		note("A preparar " + r.Name + "…")
-		var root string
-		var err error
+	download := func(r Row) (string, error) {
 		if r.Key == "nvidia" || r.Key == "amd" {
-			root, err = downloadGPU(ctx, r.Package, dir, note, signGPU)
-		} else {
-			root, err = prepare(ctx, r.Package, dir, note)
+			return downloadGPU(ctx, r.Package, dir, note, signGPU)
 		}
-		if err != nil {
-			results = append(results, r.Name+" — "+err.Error())
-			continue
-		}
-		dirs = append(dirs, root)
-		if !apply {
-			results = append(results, r.Name+" — pacote verificado e extraído")
-			continue
-		}
+		return prepare(ctx, r.Package, dir, note)
+	}
+	fetch := func(r Row) (string, error) { return fetchRetry(ctx, r, note, download, 2*time.Second, 5*time.Second) }
+	applyOne := func(r Row, root string) installResult {
 		note("A confirmar o hardware para " + r.Name + "…")
 		now, err := inventory(ctx)
-		if err == nil {
-			r, err = refreshRow(now, r)
-		}
 		if err != nil {
-			results = append(results, err.Error())
-			continue
+			return installResult{text: friendlyError(err)}
 		}
-		note("A validar a assinatura e a pedir a instalação ao Windows…")
-		status, err := install(ctx, owner, r, root)
+		fresh, err := refreshRow(now, r)
 		if err != nil {
-			status = err.Error()
+			return installResult{text: err.Error()}
 		}
-		results = append(results, r.Name+" — "+status)
+		note("A validar as assinaturas e a pedir a instalação de " + r.Name + "…")
+		return install(ctx, owner, fresh, root, now)
 	}
-	if len(dirs) == 0 {
-		return strings.Join(results, "\n\n"), ""
+	return batch(ctx, rows, dir, apply, note, fetch, applyOne)
+}
+
+func saveResult(summary string) (string, error) {
+	dir, err := outputDir()
+	if err != nil {
+		return "", err
 	}
-	if len(dirs) == 1 {
-		dir = dirs[0]
+	out, err := os.CreateTemp(dir, "Resultado-"+time.Now().Format("20060102-150405")+"-*.txt")
+	if err != nil {
+		return "", err
 	}
-	return strings.Join(results, "\n\n"), dir
+	_, err = fmt.Fprintf(out, "\uFEFF%s %s\r\n%s\r\n\r\n%s\r\n\r\nVolta a verificar as versões com F5. Para abrir o relatório completo usa a tecla R.\r\n", appName, build, time.Now().Format("02/01/2006 15:04"), strings.ReplaceAll(summary, "\n", "\r\n"))
+	closeErr := out.Close()
+	if err != nil {
+		return "", err
+	}
+	return out.Name(), closeErr
 }

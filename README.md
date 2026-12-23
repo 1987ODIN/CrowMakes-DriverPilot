@@ -4,7 +4,15 @@
 
 Projeto iniciado por **Tiago · [1987ODIN](https://github.com/1987ODIN) / CrowMakes**. O código original está sob [licença MIT](LICENSE). Podes modificar, redistribuir e publicar a tua versão, mantendo o aviso de autoria e a licença. Os componentes de terceiros mantêm as [respetivas licenças](THIRD_PARTY.txt).
 
-**Estado da versão 0.1.0** — experimental. Testes com catálogos, arquivos e dispositivos simulados. A gravação da BIOS fica sempre a cargo do utilizador no M-FLASH. Faltam ensaios de instalação na placa física.
+**Estado da versão 0.1.1** — experimental. Testes com catálogos, arquivos e dispositivos simulados. A gravação da BIOS fica sempre a cargo do utilizador no M-FLASH. Faltam ensaios de instalação na placa física.
+
+## Novidades da versão 0.1.1
+
+- A aplicação prepara todos os pacotes escolhidos antes de iniciar as instalações. Deixa Ethernet e Wi-Fi para o fim. Uma falha de ligação admite duas novas tentativas. Uma falha de integridade interrompe o pacote afetado.
+- O programa volta a consultar a versão da rede no Windows. Se o Windows devolver [259](https://learn.microsoft.com/pt-pt/windows-hardware/drivers/devtest/pnputil-return-values) e a versão continuar por confirmar, a aplicação explica o motivo e evita repetir o mesmo pedido na sessão. Não força a troca de driver.
+- Cada operação abre um ficheiro de texto com o resultado. Na janela do DriverPilot, **R** abre o relatório por componente com a última operação da sessão e **F5** atualiza a lista. No leitor de texto podes selecionar e copiar as mensagens.
+- O separador **Hardware** apresenta a placa, o processador, a versão e data da BIOS, o sistema e os módulos de RAM. Os dados vêm do Windows e do SMBIOS. Um campo pode ficar vazio. A velocidade corresponde à configuração comunicada pelo sistema, sem medição em tempo real nem leitura direta do SPD.
+- O Serial IO pode abranger vários controladores. O programa mostra a versão mais antiga reconhecida, procura os ficheiros compatíveis e pede autorização por INF distinto. Os dispositivos desativados que o Windows identifica com código 22 ficam bloqueados.
 
 ## Usar
 
@@ -20,6 +28,9 @@ O executável de teste não tem assinatura de distribuição. Podes rever o cód
 | Disponível ou Em falta | Confirma o componente e marca-o se o quiseres atualizar. Nenhum pacote vem selecionado. |
 | Mesma versão ou Manter | O driver local é igual ou superior ao publicado. |
 | Ver pacote | Só permite transferir. A versão da aplicação pode não ser comparável com a versão do dispositivo. |
+| Opcional | Existe uma versão mais recente do Intel GNA. Podes manter a atual. |
+| Desativado | O Windows assinalou o dispositivo como desativado. |
+| Windows manteve | Sem troca confirmada após o código 259. Consulta o resultado antes de tentar outra vez. |
 | Não detetado | A MSI lista o componente, mas a aplicação não conseguiu confirmar que está ativo. |
 | Verificar INF | A versão comercial não está disponível. O controlador só é aceite se o INF for compatível e mais recente. |
 | Referência ou Ver no site | A consulta online falhou ou a correspondência é incerta. Não há instalação automática a partir de dados antigos. |
@@ -64,7 +75,7 @@ go vet ./...
 go build -trimpath -ldflags="-s -w -H=windowsgui" -o CrowMakes-DriverPilot.exe .
 ~~~
 
-Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. Os testes de integração usam modelos de exemplo. No GitHub consultam os catálogos oficiais e verificam em pastas temporárias o ZIP do controlador de rede e a imagem de BIOS. Não executam instaladores nem escrevem em pens. Um serviço indisponível fica assinalado como teste ignorado. O teste opcional de pacotes gráficos transfere vários GB para uma pasta temporária e verifica os ficheiros sem os executar. Para o pedir, usa a variável de ambiente DRIVERPILOT_CHECK_GRAPHICS=1 nos testes de Windows ou inclui [check-video] na mensagem de um commit em main.
+Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. Os testes de integração usam modelos de exemplo. No GitHub consultam os catálogos oficiais e verificam em pastas temporárias os pacotes Ethernet, Serial IO e GNA e a imagem da BIOS. Não executam instaladores nem escrevem em pens. Um serviço indisponível fica assinalado como teste ignorado. O teste opcional de pacotes gráficos transfere vários GB para uma pasta temporária e verifica os ficheiros sem os executar. Para o pedir, usa a variável de ambiente DRIVERPILOT_CHECK_GRAPHICS=1 nos testes de Windows ou inclui [check-video] na mensagem de um commit em main.
 
 ## Referências
 

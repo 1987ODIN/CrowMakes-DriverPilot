@@ -37,6 +37,21 @@ func TestPackageLayouts(t *testing.T) {
 			if err != nil {
 				t.Skipf("SERVICO %s: %v", key, err)
 			}
+			cases := map[string][]string{
+				"serial": {"ACPI\\INTC1056", "PCI\\VEN_8086&DEV_7ACC", "PCI\\VEN_8086&DEV_7AAA", "PCI\\VEN_8086&DEV_7AA8"},
+				"gna":    {"PCI\\VEN_8086&DEV_A74F"},
+			}
+			for _, id := range cases[key] {
+				r := Row{Key: key, CanInstall: true, New: pkg.Version, Driver: Device{IDs: []string{id}}}
+				inf, cat, err := findINF(dir, r)
+				if err != nil {
+					t.Fatalf("SERVICO %s %s: %v", key, id, err)
+				}
+				if err = verifyINF(inf, cat); err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("CATALOGO %s %s assinado %s", key, pkg.Version, filepath.Base(inf))
+			}
 			count := 0
 			err = filepath.WalkDir(dir, func(path string, d os.DirEntry, e error) error {
 				if e != nil || d.IsDir() {

@@ -17,7 +17,7 @@ import (
 )
 
 const appName = "CrowMakes DriverPilot"
-const build = "0.1.0"
+const build = "0.1.1"
 const boardName = "PRO Z790-A MAX WIFI"
 const supportURL = "https://www.msi.com/Motherboard/PRO-Z790-A-MAX-WIFI/support#driver"
 const panelURL = "https://www.msi.com/api/v1/product/support/panel?product=PRO-Z790-A-MAX-WIFI&type=driver&os=Win11%2064"
@@ -31,6 +31,8 @@ type Device struct {
 	Code                                int
 }
 type Inventory struct {
+	BIOSDate                                  string
+	Memory                                    []DIMM
 	Board, Maker, CPU, OS, BIOS, Arch, Radeon string
 	Build                                     int
 	Devices                                   []Device
@@ -44,13 +46,13 @@ type Definition struct {
 func rx(s string) *regexp.Regexp { return regexp.MustCompile("(?i)" + s) }
 
 var definitions = []Definition{
-	{"lan", "Intel Network Drivers", "Ethernet Intel 2,5 Gb/s", "Net", rx("Intel.*I22[56]-[VL]|PCI\\\\VEN_8086&DEV_(15F3|15F2|125C|125B)&")},
-	{"wifi", "Qualcomm NCM865 WIFI Drivers", "Wi-Fi 7 Qualcomm", "Net", rx("Qualcomm.*(FastConnect 7800|NCM865|Wi-Fi 7)|PCI\\\\VEN_17CB&DEV_1107&")},
-	{"bt", "Qualcomm NCM865 BlueTooth Drivers", "Bluetooth Qualcomm", "Bluetooth", rx("Qualcomm.*Bluetooth")},
-	{"audio", "Realtek HD Universal Driver", "Áudio Realtek USB", "MEDIA", rx("Realtek.*USB.*Audio|Realtek.*USB.*Áudio|Realtek.*ALC4080")},
+	{"lan", "Intel Network Drivers", "Ethernet Intel 2,5 Gb/s", "Net", rx("Intel.*I22[56]-[VL]|PCI\\\\VEN_8086&DEV_(15F3|15F2|125C|125B)\\b")},
+	{"wifi", "Qualcomm NCM865 WIFI Drivers", "Wi-Fi 7 Qualcomm", "Net", rx("Qualcomm.*(FastConnect 7800|NCM865|Wi-Fi 7)|PCI\\\\VEN_17CB&DEV_1107\\b")},
+	{"bt", "Qualcomm NCM865 BlueTooth Drivers", "Bluetooth Qualcomm", "Bluetooth", rx("Qualcomm.*Bluetooth|USB\\\\VID_0CF3&PID_E700\\b|USB\\\\VID_0489&PID_(E0F3|E0FC|E100|E103|E10A|E10D|E11B|E11C|E11F)\\b")},
+	{"audio", "Realtek HD Universal Driver", "Áudio Realtek USB", "MEDIA", rx("Realtek.*USB.*Audio|Realtek.*USB.*Áudio|Realtek.*ALC4080|USB\\\\VID_0DB0&PID_(0D64|543D|8AF7|80A5|5F5D|6CC9|4240|A228|1D34|E06C)\\b")},
 	{"igpu", "Intel SVGA Drivers", "Gráficos integrados Intel", "Display", rx("Intel.*UHD Graphics")},
-	{"gna", "Intel GNA Scoring Accelerator", "Intel GNA", "System", rx("Intel.*(GNA|Gaussian)")},
-	{"serial", "Intel Serial IO Drivers", "Intel Serial IO", "System", rx("Intel.*Serial IO.*(I2C|SPI|UART|GPIO)")},
+	{"gna", "Intel GNA Scoring Accelerator", "Intel GNA", "System", rx("Intel.*(GNA|Gaussian)|PCI\\\\VEN_8086&DEV_(A74F|464F|467E)\\b")},
+	{"serial", "Intel Serial IO Drivers", "Intel Serial IO", "System", rx("Intel.*Serial (?:IO|I/O).*(I2C|SPI|UART|GPIO)|ACPI\\\\INTC(1056|1055|1085)\\b|PCI\\\\VEN_8086&DEV_(7ACC|7ACD|7ACE|7ACF|7AFC|7AFD|7AAA|7AAB|7AFB|7AF9|7AA8|7AA9|7AFE|7ADC)\\b")},
 	{"dtt", "Intel Dynamic Tuning Technology", "Intel Dynamic Tuning", "", rx("Intel.*(Dynamic Tuning|Innovation Platform)")},
 	{"me", "Intel Management Engine Driver", "Intel Management Engine", "", rx("Intel.*Management Engine")},
 	{"chipset", "Intel Chipset Driver", "Intel Chipset", "", rx("Intel.*Chipset Device Software")},
@@ -228,6 +230,27 @@ func catalog(ctx context.Context) (map[string]Package, error) {
 	}
 	return parsePanel(data)
 }
+func isIntelSetup(key string) bool { return key == "chipset" || key == "me" }
+func identifies(d Device, def Definition) bool {
+	if def.Class != "" && !strings.EqualFold(d.Class, def.Class) && d.Code != 28 {
+		return false
+	}
+	return def.Match.MatchString(d.Name) || def.Match.MatchString(strings.Join(d.IDs, " "))
+}
+func serialDevices(inv Inventory) []Device {
+	var out []Device
+	for _, def := range definitions {
+		if def.Key == "serial" {
+			for _, d := range inv.Devices {
+				if identifies(d, def) && (d.Code == 0 || d.Code == 28) {
+					out = append(out, d)
+				}
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
 func pick(inv Inventory, def Definition) (Device, bool) {
 	var match Device
 	score := 0
@@ -235,10 +258,7 @@ func pick(inv Inventory, def Definition) (Device, bool) {
 		if d.Code != 0 && d.Code != 28 {
 			continue
 		}
-		if def.Class != "" && !strings.EqualFold(d.Class, def.Class) && d.Code != 28 {
-			continue
-		}
-		if !(def.Match.MatchString(d.Name) || def.Match.MatchString(strings.Join(d.IDs, " "))) {
+		if !identifies(d, def) {
 			continue
 		}
 		s := 1
@@ -254,7 +274,12 @@ func pick(inv Inventory, def Definition) (Device, bool) {
 		if def.Key == "audio" && strings.HasPrefix(d.Version, "6.4.") {
 			s += 2
 		}
-		if s > score {
+		if def.Key == "serial" && d.Code == 28 {
+			s = 7
+		}
+		lower := def.Key == "serial" && cmp(d.Version, match.Version) < 0
+		tie := d.Version == match.Version && strings.Join(d.IDs, " ") < strings.Join(match.IDs, " ")
+		if s > score || s == score && (lower || tie) {
 			score = s
 			match = d
 		}
@@ -273,6 +298,20 @@ func msiRows(v View) []Row {
 		}
 		d, found := pick(v.Inv, def)
 		row := Row{Key: def.Key, Name: def.Label, Driver: d, Package: p, Current: d.Version, New: p.Version, Source: "MSI", Info: d.Name}
+		if !found {
+			for _, other := range v.Inv.Devices {
+				if other.Code == 22 && identifies(other, def) {
+					row.Driver = other
+					row.Status = "Desativado"
+					row.Info = "Dispositivo desativado no Windows (22)."
+					break
+				}
+			}
+			if row.Status != "" {
+				rows = append(rows, row)
+				continue
+			}
+		}
 		if def.Class == "" {
 			row.Current = ""
 			for _, pkg := range v.Inv.Packages {
@@ -284,7 +323,13 @@ func msiRows(v View) []Row {
 			if def.Key == "chipset" {
 				found = true
 			}
-			row.Info = "Pacote Intel. A versão da aplicação pode diferir da versão do dispositivo."
+			row.Info = "Versão do pacote não identificada. Só é possível transferir."
+			if valid(row.Current) {
+				row.Info = "Versão do pacote Intel registado no Windows."
+			}
+			if valid(d.Version) {
+				row.Info += " Driver do dispositivo: " + d.Version + "."
+			}
 		}
 		if !found {
 			row.Status = "Não detetado"
@@ -311,8 +356,10 @@ func msiRows(v View) []Row {
 					row.Status = "Manter"
 					row.CanSave = false
 				case -1:
-					row.Status = "Pacote novo"
-					row.CanInstall = true
+					if isIntelSetup(def.Key) {
+						row.Status = "Pacote novo"
+						row.CanInstall = true
+					}
 				}
 			}
 		} else if !valid(row.Current) && d.Code != 28 || def.Key == "audio" && !strings.HasPrefix(row.Current, "6.4.") && d.Code != 28 || def.Key == "serial" && !strings.HasPrefix(row.Current, "30.") && d.Code != 28 {
@@ -320,6 +367,12 @@ func msiRows(v View) []Row {
 			row.CanSave = true
 		} else if d.Code == 28 || cmp(row.Current, row.New) < 0 {
 			row.Status = "Disponível"
+			if def.Key == "serial" {
+				row.Info = "É apresentada a versão mais antiga dos controladores Serial IO reconhecidos."
+			}
+			if def.Key == "gna" {
+				row.Status = "Opcional"
+			}
 			row.CanSave = true
 			row.CanInstall = true
 			if d.Code == 28 {
@@ -367,9 +420,9 @@ func display(s string) string {
 func matchPackage(key, name string) bool {
 	switch key {
 	case "me":
-		return rx("^Intel.*Management Engine Components$").MatchString(name)
+		return rx("^Intel.*Management Engine Components( Installer)?$").MatchString(name)
 	case "chipset":
-		return rx("^Intel.*Chipset Device Software$").MatchString(name)
+		return rx("^Intel.*Chipset Device Software( Installer)?$").MatchString(name)
 	case "dtt":
 		return rx("^Intel.*Dynamic Tuning Technology( Driver)?$").MatchString(name)
 	}

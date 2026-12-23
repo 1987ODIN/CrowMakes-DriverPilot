@@ -131,8 +131,9 @@ var shellDLL = syscall.NewLazyDLL("shell32.dll")
 
 func wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 func ptr(p *uint16) uintptr { return uintptr(unsafe.Pointer(p)) }
-func openItem(file string) {
-	shellDLL.NewProc("ShellExecuteW").Call(0, ptr(wide("open")), ptr(wide(file)), 0, 0, 1)
+func openItem(file string) bool {
+	code, _, _ := shellDLL.NewProc("ShellExecuteW").Call(0, ptr(wide("open")), ptr(wide(file)), 0, 0, 1)
+	return code > 32
 }
 
 type shellInfo struct {
@@ -171,73 +172,32 @@ func startAndWait(owner uintptr, verb, path string, args ...string) (uint32, err
 	err = syscall.GetExitCodeProcess(info.Process, &code)
 	return code, err
 }
-func install(ctx context.Context, owner uintptr, r Row, root string) (string, error) {
-	if !r.CanInstall || r.Package.Key != r.Key || (!allowedZIP(r.Package.URL) && !gpuURL(r.Package.URL, r.Key)) {
-		return "", errors.New("seleção não elegível")
-	}
-	var code uint32
+func launchIntel(ctx context.Context, owner uintptr, r Row, root string) (uint32, error) {
 	var err error
-	if r.Key == "chipset" || r.Key == "me" || r.Key == "dtt" {
-		var files []string
-		names := map[string]string{"me": "SetupME.exe", "chipset": "SetupChipset.exe", "dtt": "Setup_DTT.exe"}
-		err = filepath.WalkDir(root, func(p string, f os.DirEntry, e error) error {
-			if e != nil {
-				return e
-			}
-			if !f.IsDir() && strings.EqualFold(f.Name(), names[r.Key]) {
-				files = append(files, p)
-			}
-			return nil
-		})
-		if err != nil || len(files) != 1 {
-			return "", errors.New("sem instalador Intel inequívoco. O pacote ficou extraído")
-		}
-		if err = signedIntel(ctx, files[0]); err != nil {
-			return "", err
-		}
-		if !ask(owner, "Instalador Intel", r.Name+" "+r.New+"\n\nAbrir o instalador oficial assinado pela Intel? Confere os componentes propostos antes de continuar.") {
-			return "Instalação cancelada", nil
-		}
-		code, err = startAndWait(owner, "open", files[0])
-	} else {
-		inf, cat, e := findINF(root, r)
+	var files []string
+	names := map[string]string{"me": "SetupME.exe", "chipset": "SetupChipset.exe", "dtt": "Setup_DTT.exe"}
+	err = filepath.WalkDir(root, func(p string, f os.DirEntry, e error) error {
 		if e != nil {
-			return "", e
+			return e
 		}
-		if e = verifyINF(inf, cat); e != nil {
-			return "", e
+		if !f.IsDir() && strings.EqualFold(f.Name(), names[r.Key]) {
+			files = append(files, p)
 		}
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		code, err = startAndWait(owner, "runas", filepath.Join(sysfolder(), "pnputil.exe"), "/add-driver", inf, "/install")
+		return nil
+	})
+	if err != nil || len(files) != 1 {
+		return 0, errors.New("sem instalador Intel inequívoco. O pacote ficou extraído")
 	}
-	if err != nil {
-		return "", err
+	if err = signedIntel(ctx, files[0]); err != nil {
+		return 0, err
 	}
-	switch code {
-	case 3010, 1641:
-		return "O Windows pediu um reinício. Confirma a versão depois.", nil
-	case 0:
-	default:
-		return "", fmt.Errorf("o instalador devolveu o código %d", code)
+	if !ask(owner, "Instalador Intel", r.Name+" "+r.New+"\n\nAbrir o instalador oficial assinado pela Intel? Confere os componentes propostos antes de continuar.") {
+		return 0, errors.New("Instalação cancelada")
 	}
-	after, e := inventory(ctx)
-	if e == nil && after.supported() {
-		if r.Key == "nvidia" || r.Key == "amd" {
-			for _, d := range after.Devices {
-				if d.Name == r.Driver.Name && valid(d.Version) && cmp(d.Version, r.Driver.Version) > 0 {
-					return "Versão " + d.Version + " confirmada no Windows", nil
-				}
-			}
-		}
-		for _, a := range msiRows(View{Inv: after, Catalog: map[string]Package{r.Key: r.Package}, Live: true}) {
-			if same(a.Current, r.New) {
-				return "Versão " + r.New + " confirmada no Windows", nil
-			}
-		}
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
 	}
-	return "Pedido concluído, mas a versão ativa não foi confirmada. Volta a verificar após reiniciar.", nil
+	return startAndWait(owner, "open", files[0])
 }
 func flashUSB(ctx context.Context, want USB, b BIOS, notify Notify) (string, error) {
 	if !b.Ready || !usbOK(want) {
@@ -294,4 +254,125 @@ func signGPU(ctx context.Context, file, key string) error {
 		return nil
 	}
 	return fmt.Errorf("editor da assinatura diferente do fabricante da gráfica (%q)", name)
+}
+
+func activeVersion(inv Inventory, r Row) string {
+	if !inv.supported() {
+		return ""
+	}
+	if isIntelSetup(r.Key) {
+		for _, a := range msiRows(View{Inv: inv, Live: true, Catalog: map[string]Package{r.Key: r.Package}}) {
+			return a.Current
+		}
+		return ""
+	}
+	for _, d := range inv.Devices {
+		if d.Code == 0 && matchesDevice(r.Driver, d) && valid(d.Version) {
+			return d.Version
+		}
+	}
+	return ""
+}
+func afterInstall(ctx context.Context, r Row, code uint32) installResult {
+	if code == 3010 || code == 1641 {
+		return installResult{text: "Reinício necessário. Confirma a versão depois."}
+	}
+	pnp := !isIntelSetup(r.Key)
+	if code != 0 && !(pnp && code == 259) {
+		return installResult{text: fmt.Sprintf("O instalador devolveu o código %d. Verifica o dispositivo no Windows.", code)}
+	}
+	var current string
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			if !networkRow(r.Key) || ctx.Err() != nil {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return installResult{text: "Verificação interrompida."}
+			case <-time.After(4 * time.Second):
+			}
+		}
+		inv, e := inventory(ctx)
+		if e != nil {
+			continue
+		}
+		current = activeVersion(inv, r)
+		if same(current, r.New) {
+			break
+		}
+	}
+	if r.Key == "amd" || r.Key == "nvidia" {
+		if valid(current) && valid(r.Driver.Version) && cmp(current, r.Driver.Version) > 0 {
+			return installResult{text: "Versão do driver de vídeo confirmada no Windows: " + current + "."}
+		}
+		return pnputilResult(code, current, "")
+	}
+	return pnputilResult(code, current, r.New)
+}
+func install(ctx context.Context, owner uintptr, r Row, root string, now Inventory) installResult {
+	if ctx.Err() != nil || !now.supported() || !r.CanInstall || r.Package.Key != r.Key || (!allowedZIP(r.Package.URL) && !gpuURL(r.Package.URL, r.Key)) {
+		return installResult{text: "Seleção não elegível ou operação interrompida."}
+	}
+	if isIntelSetup(r.Key) {
+		code, err := launchIntel(ctx, owner, r, root)
+		if err != nil {
+			return installResult{text: friendlyError(err)}
+		}
+		return afterInstall(ctx, r, code)
+	}
+	candidates := []Row{r}
+	if r.Key == "serial" {
+		candidates = nil
+		for _, d := range serialDevices(now) {
+			one := now
+			one.Devices = []Device{d}
+			list := msiRows(View{Inv: one, Live: true, Catalog: map[string]Package{r.Key: r.Package}})
+			if len(list) == 1 && list[0].CanInstall {
+				candidates = append(candidates, list[0])
+			}
+		}
+	}
+	done := map[string]bool{}
+	var messages []string
+	hold := false
+	for _, candidate := range candidates {
+		if ctx.Err() != nil {
+			messages = append(messages, "Operação interrompida.")
+			break
+		}
+		prefix := ""
+		if r.Key == "serial" {
+			prefix = candidate.Driver.Name + " — "
+		}
+		inf, cat, err := findINF(root, candidate)
+		if err != nil {
+			messages = append(messages, prefix+err.Error())
+			continue
+		}
+		if done[inf] {
+			continue
+		}
+		if err = verifyINF(inf, cat); err != nil {
+			messages = append(messages, prefix+err.Error())
+			continue
+		}
+		if ctx.Err() != nil {
+			messages = append(messages, "Operação interrompida.")
+			break
+		}
+		done[inf] = true
+		code, err := startAndWait(owner, "runas", filepath.Join(sysfolder(), "pnputil.exe"), "/add-driver", inf, "/install")
+		if err != nil {
+			messages = append(messages, prefix+err.Error())
+			break
+		}
+		result := afterInstall(ctx, candidate, code)
+		messages = append(messages, prefix+result.text)
+		hold = hold || result.hold
+	}
+	if len(messages) == 0 {
+		return installResult{text: "Não há controladores aplicáveis."}
+	}
+	return installResult{text: strings.Join(messages, "\n"), hold: hold}
 }

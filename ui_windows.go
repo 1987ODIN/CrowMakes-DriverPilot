@@ -73,6 +73,7 @@ type hit struct {
 	id         string
 }
 type result struct {
+	completed             *batchResult
 	message, dialog, path string
 	next                  *View
 	pens                  []USB
@@ -89,6 +90,8 @@ var buttons []hit
 var pending bool
 var cancelJob context.CancelFunc
 var pen int
+var lastSummary string
+var held []Row
 
 func dim(n int) int       { return int(float64(n)*sc + 0.5) }
 func px(n int) uintptr    { return uintptr(dim(n)) }
@@ -216,6 +219,9 @@ func handle(id string) {
 		active = ""
 		hover = ""
 		focus = ""
+	case "hardware":
+		active = "hardware"
+		hover, focus = "", ""
 	case "bios":
 		active = "bios"
 		hover = ""
@@ -224,7 +230,7 @@ func handle(id string) {
 			readPens()
 		}
 	case "report":
-		p, e := report(state)
+		p, e := report(state, lastSummary)
 		if e != nil {
 			info("Relatório", e.Error())
 		} else {
@@ -273,12 +279,12 @@ func handle(id string) {
 		for _, r := range rows {
 			list = append(list, r.Name+"    "+r.New)
 		}
-		if apply && !ask(win, "Confirmar atualização", "Transferir, verificar e solicitar a instalação destes drivers?\n\n"+strings.Join(list, "\n")+"\n\nO Windows pode pedir autorização por driver. A ligação ou a imagem podem parar por instantes. Guarda o trabalho primeiro. Não há reinício automático do DriverPilot.") {
+		if apply && !ask(win, "Confirmar atualização", "Transferir e verificar os pacotes antes da instalação? Os drivers de rede serão instalados em último lugar.\n\n"+strings.Join(list, "\n")+"\n\nO Windows pode pedir autorização por driver. A ligação ou a imagem podem parar por instantes. Guarda o trabalho primeiro. Não há reinício automático do DriverPilot.") {
 			return
 		}
 		run(func(ctx context.Context) result {
-			s, path := operate(ctx, win, rows, apply, note)
-			return result{dialog: s, path: path, message: "Operação concluída. Consulta o resultado de cada pacote.", rescan: apply}
+			out := operate(ctx, win, rows, apply, note)
+			return result{completed: &out, path: out.folder, message: "Operação concluída. Carrega em R para ler o resultado.", rescan: apply}
 		})
 	default:
 		for _, r := range state.Rows {
@@ -360,8 +366,8 @@ func drawDrivers(dc uintptr) {
 	}
 	text(dc, 29, 541, 895, 31, desc, 13, muted, false, false)
 	rows, can := selected()
-	text(dc, 26, 614, 331, 37, fmt.Sprintf("%d selecionados   ·   %s", len(rows), state.Source), 14, muted, true, false)
-	action(dc, "report", "Relatório", 365, 611, 136, 39, false, !pending)
+	text(dc, 26, 614, 331, 37, selectionText(len(rows), state.Source), 14, muted, true, false)
+	action(dc, "report", "Relatório (R)", 365, 611, 136, 39, false, !pending)
 	action(dc, "save", "Só transferir", 516, 611, 169, 39, false, len(rows) > 0 && !pending)
 	action(dc, "apply", fmt.Sprintf("Instalar seleção (%d)", len(rows)), 699, 611, 225, 39, true, !pending && can)
 }
@@ -420,8 +426,11 @@ func paint(dc uintptr) {
 		label += "   •"
 	}
 	action(dc, "bios", label, 160, 89, 179, 37, active == "bios", !pending && state.Inv.supported())
+	action(dc, "hardware", "Hardware", 349, 89, 145, 37, active == "hardware", !pending && state.Inv.Board != "")
 	action(dc, "support", "Suporte MSI  ↗", 766, 89, 158, 37, false, !pending)
-	if active == "bios" {
+	if active == "hardware" {
+		drawHardware(dc)
+	} else if active == "bios" {
 		drawBIOS(dc)
 	} else {
 		drawDrivers(dc)
@@ -477,7 +486,11 @@ func proc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		handle(at(l))
 		return 0
 	case 0x0100:
-		if w == 13 || w == 32 {
+		if w == 'R' && !pending && state.Inv.Board != "" {
+			handle("report")
+		} else if w == 0x74 && !pending {
+			handle("scan")
+		} else if w == 13 || w == 32 {
 			handle(focus)
 		} else if len(buttons) > 0 && (w == 9 || w >= 37 && w <= 40) {
 			idx := -1
@@ -504,6 +517,7 @@ func proc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		}
 		if r.next != nil {
 			state = *r.next
+			holdRows(state.Rows, held)
 			pen = 0
 		}
 		if r.usb {
@@ -522,6 +536,15 @@ func proc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		}
 		if r.path != "" && !r.rescan {
 			openItem(r.path)
+		}
+		if r.completed != nil {
+			out := r.completed
+			lastSummary = out.text
+			held = append(held, out.held...)
+			path, err := saveResult(lastSummary)
+			if err != nil || !openItem(path) {
+				info("Resultado da operação", lastSummary)
+			}
 		}
 		if r.rescan {
 			scan()
@@ -591,4 +614,42 @@ func main() {
 	for _, f := range fonts {
 		deleteObj.Call(f)
 	}
+}
+
+func selectionText(n int, source string) string {
+	word := "selecionados"
+	if n == 1 {
+		word = "selecionado"
+	}
+	return fmt.Sprintf("%d %s   ·   %s", n, word, source)
+}
+func drawHardware(dc uintptr) {
+	v := state.Inv
+	for i, pair := range [][2]string{{"Placa-mãe", v.Board}, {"Processador", v.CPU}, {"BIOS instalada", v.biosText()}, {"Sistema", fmt.Sprintf("%s · versão %d · %s", v.OS, v.Build, v.Arch)}, {"Memória RAM", v.ram()}} {
+		y := 143 + i*35
+		text(dc, 34, y, 165, 33, pair[0], 15, muted, true, false)
+		text(dc, 203, y, 706, 33, pair[1], 16, ink, true, false)
+	}
+	fill(dc, 24, 330, 900, 32, alt)
+	for _, h := range []struct {
+		x int
+		s string
+	}{{34, "POSIÇÃO"}, {196, "TAMANHO"}, {305, "CONFIGURAÇÃO"}, {500, "FABRICANTE"}, {658, "REFERÊNCIA"}} {
+		text(dc, h.x, 330, 160, 32, h.s, 12, muted, true, false)
+	}
+	for i, m := range v.Memory {
+		if i >= 4 {
+			break
+		}
+		y := 366 + i*39
+		text(dc, 34, y, 157, 38, display(m.Slot), 14, ink, true, false)
+		text(dc, 196, y, 106, 38, capacity(m.Capacity), 14, ink, false, false)
+		text(dc, 305, y, 190, 38, m.label(), 14, ink, false, false)
+		text(dc, 500, y, 155, 38, display(m.Maker), 14, ink, false, false)
+		text(dc, 658, y, 261, 38, display(m.Part), 14, ink, false, false)
+		fill(dc, 24, y+38, 900, 1, line)
+	}
+	text(dc, 33, 534, 876, 32, "O Windows comunica a configuração da RAM através do SMBIOS. A velocidade não é medida em tempo real.", 14, muted, false, false)
+	text(dc, 26, 611, 635, 39, "R abre o relatório em texto. F5 repete a verificação.", 15, muted, false, false)
+	action(dc, "report", "Abrir relatório (R)", 700, 611, 224, 39, true, !pending)
 }
