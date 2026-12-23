@@ -93,3 +93,32 @@ func TestPackageLayouts(t *testing.T) {
 		})
 	}
 }
+
+// Download only the two small packages involved in the DNS incident.
+// Reuse the hash from the live catalog, never execute a downloaded file.
+func TestMSIAlternate(t *testing.T) {
+	if os.Getenv("DRIVERPILOT_CHECK_PACKAGES") != "1" {
+		t.Skip("opcional")
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 45*time.Second)
+	defer stop()
+	p, err := catalog(ctx)
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, key := range []string{"gna", "serial"} {
+		pkg, ok := p[key]
+		if !ok {
+			t.Skip(key)
+		}
+		pkg.URL = strings.Replace(pkg.URL, "https://download.msi.com/", "https://download-2.msi.com/", 1)
+		if !strings.HasPrefix(pkg.URL, "https://download-2.msi.com/") {
+			t.Skip("origem alterada")
+		}
+		if _, e := prepare(ctx, pkg, t.TempDir(), func(string) {}); e != nil {
+			t.Logf("MIRROR %s indisponível: %v", key, e)
+			continue
+		}
+		t.Logf("MIRROR download-2.msi.com %s SHA-256 confirmado", key)
+	}
+}
