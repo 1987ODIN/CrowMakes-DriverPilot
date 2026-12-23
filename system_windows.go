@@ -275,7 +275,7 @@ func activeVersion(inv Inventory, r Row) string {
 }
 func afterInstall(ctx context.Context, r Row, code uint32) installResult {
 	if code == 3010 || code == 1641 {
-		return installResult{text: "Reinício necessário. Confirma a versão depois."}
+		return installResult{label: "Reiniciar", text: "Reinício necessário. Confirma a versão depois."}
 	}
 	pnp := !isIntelSetup(r.Key)
 	if code != 0 && !(pnp && code == 259) {
@@ -304,7 +304,7 @@ func afterInstall(ctx context.Context, r Row, code uint32) installResult {
 	}
 	if r.Key == "amd" || r.Key == "nvidia" {
 		if valid(current) && valid(r.Driver.Version) && cmp(current, r.Driver.Version) > 0 {
-			return installResult{text: "Versão do driver de vídeo confirmada no Windows: " + current + "."}
+			return installResult{label: "Confirmado", text: "Versão do driver de vídeo confirmada no Windows: " + current + "."}
 		}
 		return pnputilResult(code, current, "")
 	}
@@ -336,6 +336,8 @@ func install(ctx context.Context, owner uintptr, r Row, root string, now Invento
 	done := map[string]bool{}
 	var messages []string
 	hold := false
+	label := ""
+	nResults := 0
 	for _, candidate := range candidates {
 		if ctx.Err() != nil {
 			messages = append(messages, "Operação interrompida.")
@@ -370,9 +372,18 @@ func install(ctx context.Context, owner uintptr, r Row, root string, now Invento
 		result := afterInstall(ctx, candidate, code)
 		messages = append(messages, prefix+result.text)
 		hold = hold || result.hold
+		nResults++
+		if nResults == 1 {
+			label = result.label
+		} else if label != result.label {
+			label = "Ver resultado"
+		}
 	}
 	if len(messages) == 0 {
 		return installResult{text: "Não há controladores aplicáveis."}
 	}
-	return installResult{text: strings.Join(messages, "\n"), hold: hold}
+	if nResults != len(messages) {
+		label = "Ver resultado"
+	}
+	return installResult{text: strings.Join(messages, "\n"), hold: hold, label: label}
 }

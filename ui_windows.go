@@ -73,6 +73,7 @@ type hit struct {
 	id         string
 }
 type result struct {
+	component, stage      string
 	completed             *batchResult
 	message, dialog, path string
 	next                  *View
@@ -92,6 +93,10 @@ var cancelJob context.CancelFunc
 var pen int
 var lastSummary string
 var held []Row
+var activities = map[string]string{}
+var lastCount string
+
+func step(key, stage string) { send(result{component: key, stage: stage}) }
 
 func dim(n int) int       { return int(float64(n)*sc + 0.5) }
 func px(n int) uintptr    { return uintptr(dim(n)) }
@@ -196,23 +201,25 @@ func readPens() {
 		return out
 	})
 }
-func selected() (rows []Row, canApply bool) {
-	canApply = true
-	for _, r := range state.Rows {
-		if sel[r.Key] {
-			rows = append(rows, r)
-			if !r.CanInstall {
-				canApply = false
-			}
-		}
-	}
-	return rows, canApply && len(rows) > 0
-}
+func selected() ([]Row, int) { return plan(state.Rows, sel) }
 func handle(id string) {
 	if id == "" || pending {
 		return
 	}
 	switch id {
+	case "all":
+		if len(sel) > 0 {
+			sel = map[string]bool{}
+		} else {
+			sel = markUpdates(state.Rows)
+		}
+	case "folder":
+		dir, e := outputDir()
+		if e != nil {
+			info("Pasta", e.Error())
+		} else if !openItem(dir) {
+			info("Pasta de dados", dir)
+		}
 	case "scan":
 		scan()
 	case "drivers":
@@ -270,29 +277,33 @@ func handle(id string) {
 			return result{message: "Pen verificada. Reinicia manualmente quando estiveres pronto.", dialog: "Ficheiro confirmado na pen\n" + p + "\n\nGuarda a chave de recuperação do BitLocker, se ativo. Reinicia com a pen inserida e prime Delete para entrar na BIOS. Abre M-FLASH e seleciona este ficheiro. Confirma o modelo antes de avançar. Não retires a pen nem cortes a alimentação durante a atualização."}
 		})
 	case "save", "apply":
-		rows, can := selected()
+		rows, n := selected()
 		apply := id == "apply"
-		if len(rows) == 0 || apply && !can || !state.Inv.supported() {
+		if len(rows) == 0 || apply && n == 0 || !state.Inv.supported() {
 			return
 		}
-		var list []string
-		for _, r := range rows {
-			list = append(list, r.Name+"    "+r.New)
-		}
-		if apply && !ask(win, "Confirmar atualização", "Transferir e verificar os pacotes antes da instalação? Os drivers de rede serão instalados em último lugar.\n\n"+strings.Join(list, "\n")+"\n\nO Windows pode pedir autorização por driver. A ligação ou a imagem podem parar por instantes. Guarda o trabalho primeiro. Não há reinício automático do DriverPilot.") {
+		if apply && !ask(win, "Confirmar atualização", confirmBatch(rows)) {
 			return
 		}
+		activities = map[string]string{}
+		lastCount = ""
 		run(func(ctx context.Context) result {
-			out := operate(ctx, win, rows, apply, note)
-			return result{completed: &out, path: out.folder, message: "Operação concluída. Carrega em R para ler o resultado.", rescan: apply}
+			out := operate(ctx, win, rows, apply, note, step)
+			summary := fmt.Sprintf("%d de %d pacotes verificados. Consulta o resultado com R.", out.verified, len(rows))
+			return result{completed: &out, path: out.folder, message: summary, rescan: apply && out.verified > 0}
 		})
+
 	default:
 		for _, r := range state.Rows {
 			if id != "row/"+r.Key {
 				continue
 			}
 			if r.CanSave {
-				sel[r.Key] = !sel[r.Key]
+				if sel[r.Key] {
+					delete(sel, r.Key)
+				} else {
+					sel[r.Key] = true
+				}
 			} else if r.Status == "Ver no site" {
 				if r.Key == "amd" {
 					openItem(amdPage)
@@ -324,10 +335,17 @@ func drawDrivers(dc uintptr) {
 	for _, t := range []struct {
 		x int
 		s string
-	}{{68, "COMPONENTE"}, {387, "INSTALADO"}, {554, "DISPONÍVEL"}, {715, "ESTADO"}} {
+	}{{64, "COMPONENTE"}, {341, "INSTALADO"}, {474, "DISPONÍVEL"}, {604, "ESTADO"}, {752, "OPERAÇÃO"}} {
 		text(dc, t.x, 137, 178, 31, t.s, 12, muted, true, false)
 	}
-	desc := "Seleciona os drivers que queres atualizar. «Ver pacote» permite apenas transferir."
+	rows, n := selected()
+	desc := "Marca vários drivers ou usa «Marcar atualizações». Os pacotes com «Ver pacote» são apenas para transferência."
+	if len(rows) > 0 {
+		desc = fmt.Sprintf("Para instalar: %d    ·    Apenas transferir: %d    ·    As instalações são feitas uma a uma, com a rede no fim.", n, len(rows)-n)
+	}
+	if len(rows) == 0 && lastCount != "" {
+		desc = lastCount
+	}
 	for i, r := range state.Rows {
 		y := 168 + i*31
 		id := "row/" + r.Key
@@ -352,24 +370,38 @@ func drawDrivers(dc uintptr) {
 				text(dc, 36, y+4, 17, 22, "✓", 14, white, true, true)
 			}
 		}
-		text(dc, 68, y, 305, 31, r.Name, 14, ink, true, false)
-		text(dc, 387, y, 157, 31, display(r.Current), 14, muted, false, false)
-		text(dc, 554, y, 156, 31, display(r.New), 14, ink, false, false)
+		text(dc, 64, y, 273, 31, r.Name, 14, ink, true, false)
+		text(dc, 341, y, 130, 31, display(r.Current), 13, muted, false, false)
+		text(dc, 474, y, 127, 31, display(r.New), 13, ink, false, false)
 		c := muted
 		if r.CanInstall {
 			c = teal
 		} else if r.CanSave || r.Status == "Ver no site" {
 			c = amber
 		}
-		text(dc, 715, y, 196, 31, r.Status, 14, c, true, false)
+		text(dc, 604, y, 145, 31, r.Status, 13, c, true, false)
+		stage := activities[r.Key]
+		color := blue
+		switch stage {
+		case "Transferido", "Confirmado", "Pronto":
+			color = teal
+		case "Falhou", "Falha de DNS", "Cancelado", "Sem alteração", "Ver resultado", "Por confirmar", "Reiniciar":
+			color = amber
+		}
+		text(dc, 752, y, 168, 31, stage, 13, color, true, false)
 		fill(dc, 24, y+30, 900, 1, line)
 	}
 	text(dc, 29, 541, 895, 31, desc, 13, muted, false, false)
-	rows, can := selected()
-	text(dc, 26, 614, 331, 37, selectionText(len(rows), state.Source), 14, muted, true, false)
-	action(dc, "report", "Relatório (R)", 365, 611, 136, 39, false, !pending)
-	action(dc, "save", "Só transferir", 516, 611, 169, 39, false, len(rows) > 0 && !pending)
-	action(dc, "apply", fmt.Sprintf("Instalar seleção (%d)", len(rows)), 699, 611, 225, 39, true, !pending && can)
+	available := len(markUpdates(state.Rows))
+	label := "Marcar atualizações"
+	if len(rows) > 0 {
+		label = "Limpar seleção"
+	}
+	action(dc, "all", label, 24, 611, 181, 39, false, !pending && (available > 0 || len(rows) > 0))
+	action(dc, "folder", "Abrir pasta", 215, 611, 133, 39, false, !pending)
+	action(dc, "report", "Relatório (R)", 358, 611, 136, 39, false, !pending)
+	action(dc, "save", fmt.Sprintf("Só transferir (%d)", len(rows)), 504, 611, 181, 39, false, len(rows) > 0 && !pending)
+	action(dc, "apply", fmt.Sprintf("Instalar (%d)", n), 695, 611, 229, 39, true, !pending && n > 0)
 }
 func drawBIOS(dc uintptr) {
 	b := state.Flash
@@ -416,7 +448,7 @@ func paint(dc uintptr) {
 	text(dc, 252, 9, 512, 32, boardName, 17, white, true, false)
 	detail := "Windows 11 x64   ·   Portátil   ·   v" + build
 	if state.Inv.supported() {
-		detail = state.Inv.CPU + "   ·   BIOS " + display(state.Inv.BIOS)
+		detail = state.Inv.CPU + "   ·   BIOS " + display(state.Inv.BIOS) + "   ·   v" + build
 	}
 	text(dc, 252, 37, 506, 26, detail, 13, 0xC0D4DF, false, false)
 	action(dc, "scan", "Verificar agora", 766, 20, 158, 38, true, !pending)
@@ -440,7 +472,8 @@ func paint(dc uintptr) {
 	if pending {
 		c = teal
 	}
-	text(dc, 26, 577, 893, 29, state.Status, 14, c, pending, false)
+	text(dc, 26, 577, 687, 29, state.Status, 14, c, pending, false)
+	text(dc, 718, 577, 204, 29, state.Source, 13, muted, true, true)
 }
 func render() {
 	var ps paintStruct
@@ -486,7 +519,11 @@ func proc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		handle(at(l))
 		return 0
 	case 0x0100:
-		if w == 'R' && !pending && state.Inv.Board != "" {
+		if w == 'A' && !pending && active == "" && state.Inv.supported() {
+			handle("all")
+		} else if w == 'P' && !pending {
+			handle("folder")
+		} else if w == 'R' && !pending && state.Inv.Board != "" {
 			handle("report")
 		} else if w == 0x74 && !pending {
 			handle("scan")
@@ -515,6 +552,9 @@ func proc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		default:
 			return 0
 		}
+		if r.component != "" {
+			activities[r.component] = r.stage
+		}
 		if r.next != nil {
 			state = *r.next
 			holdRows(state.Rows, held)
@@ -539,6 +579,7 @@ func proc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		}
 		if r.completed != nil {
 			out := r.completed
+			lastCount = r.message
 			lastSummary = out.text
 			held = append(held, out.held...)
 			path, err := saveResult(lastSummary)
@@ -616,13 +657,6 @@ func main() {
 	}
 }
 
-func selectionText(n int, source string) string {
-	word := "selecionados"
-	if n == 1 {
-		word = "selecionado"
-	}
-	return fmt.Sprintf("%d %s   ·   %s", n, word, source)
-}
 func drawHardware(dc uintptr) {
 	v := state.Inv
 	for i, pair := range [][2]string{{"Placa-mãe", v.Board}, {"Processador", v.CPU}, {"BIOS instalada", v.biosText()}, {"Sistema", fmt.Sprintf("%s · versão %d · %s", v.OS, v.Build, v.Arch)}, {"Memória RAM", v.ram()}} {

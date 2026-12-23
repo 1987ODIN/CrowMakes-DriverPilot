@@ -297,3 +297,34 @@ func TestGraphicsPublisher(t *testing.T) {
 		}
 	}
 }
+
+func TestMSICacheTampering(t *testing.T) {
+	p, _ := parsePanel(reference)
+	pkg := p["gna"]
+	dir := t.TempDir()
+	data := []byte("original")
+	pkg.SHA = fmt.Sprintf("%x", sha256.Sum256(data))
+	file := cachedArchive(pkg, dir)
+	if file == "" || !strings.HasSuffix(file, ".zip") {
+		t.Fatal(file)
+	}
+	for _, payload := range []string{"modified", "original"} {
+		if err := os.WriteFile(file, []byte(payload), 0600); err != nil {
+			t.Fatal(err)
+		}
+		dest := filepath.Join(dir, "stage.zip")
+		ok := reuseVerified(context.Background(), file, dest, pkg, func(string) {})
+		if ok != (payload == "original") {
+			t.Fatal(payload)
+		}
+		if !ok {
+			if _, err := os.Stat(dest); !os.IsNotExist(err) {
+				t.Fatal("kept corrupt zip")
+			}
+		}
+	}
+	pkg.Key = "bios"
+	if cachedArchive(pkg, dir) != "" {
+		t.Fatal("BIOS must never use driver cache")
+	}
+}

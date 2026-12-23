@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -121,4 +122,73 @@ func TestMSIAlternate(t *testing.T) {
 		}
 		t.Logf("MIRROR download-2.msi.com %s SHA-256 confirmado", key)
 	}
+}
+
+// Test the same mixed selection as the GUI. Substitute a read-only callback
+// for installation. It checks signed INF membership but cannot invoke PnPUtil.
+func TestMixedBatchWindows(t *testing.T) {
+	if os.Getenv("DRIVERPILOT_CHECK_PACKAGES") != "1" {
+		t.Skip("opcional")
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer stop()
+	p, err := catalog(ctx)
+	if err != nil {
+		t.Skip(err)
+	}
+	inv := mockPC()
+	inv.Devices = append(inv.Devices, Device{Class: "System", Name: "Intel Serial IO I2C", Version: "30.100.2221.20", IDs: []string{"PCI\\VEN_8086&DEV_7ACC"}}, Device{Class: "System", Name: "Intel GNA", Version: "3.5.0.1574", IDs: []string{"PCI\\VEN_8086&DEV_A74F"}})
+	v := View{Inv: inv, Live: true, Catalog: p}
+	v.Rows = rowsFor(v)
+	savedState, savedSel := state, sel
+	defer func() { state = savedState; sel = savedSel }()
+	state = v
+	sel = markUpdates(v.Rows)
+	sel["chipset"] = true
+	rows, n := selected()
+	if n != 3 || len(rows) != 4 {
+		t.Fatalf("LOTE seleção incorreta %d, %d", n, len(rows))
+	}
+	folder := t.TempDir()
+	noop := func(string) {}
+	status := func(string, string) {}
+	fetch := downloads(ctx, folder, noop, status)
+	var order []string
+	simulated := func(r Row, root string) installResult {
+		candidate, e := refreshRow(inv, r)
+		if e != nil {
+			t.Fatal(e)
+		}
+		inf, cat, e := findINF(root, candidate)
+		if e != nil {
+			t.Fatal(e)
+		}
+		validateCatalog(t, ctx, inf, cat)
+		order = append(order, r.Key)
+		return installResult{text: "Simulação"}
+	}
+	b := batch(ctx, rows, folder, true, noop, fetch, simulated, status)
+	if b.verified != 4 || len(order) != 3 || order[2] != "lan" || strings.Contains(strings.Join(order, ","), "chipset") {
+		t.Fatal("LOTE", order, b.text)
+	}
+	for _, r := range rows {
+		file := cachedArchive(r.Package, folder)
+		sum, e := digest(file)
+		if e != nil || sum != r.Package.SHA {
+			t.Fatal("LOTE ZIP", file, e)
+		}
+		t.Logf("LOTE %s %s ZIP confirmado", r.Key, r.New)
+	}
+	// No network access necessary on a second transfer.
+	var reused atomic.Int32
+	recheck := downloads(ctx, folder, func(s string) {
+		if strings.HasPrefix(s, "A validar o ZIP") {
+			reused.Add(1)
+		}
+	}, status)
+	b = batch(ctx, rows, folder, false, noop, recheck, nil, status)
+	if b.verified != 4 || reused.Load() != 4 {
+		t.Fatal("LOTE cache", b.text)
+	}
+	t.Log("LOTE 4 ZIP reutilizados, 3 INF assinados, sem instalação. Ordem simulada", order)
 }

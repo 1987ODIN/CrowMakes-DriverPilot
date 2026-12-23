@@ -17,7 +17,7 @@ import (
 )
 
 const appName = "CrowMakes DriverPilot"
-const build = "0.1.1"
+const build = "0.1.2"
 const boardName = "PRO Z790-A MAX WIFI"
 const supportURL = "https://www.msi.com/Motherboard/PRO-Z790-A-MAX-WIFI/support#driver"
 const panelURL = "https://www.msi.com/api/v1/product/support/panel?product=PRO-Z790-A-MAX-WIFI&type=driver&os=Win11%2064"
@@ -187,6 +187,13 @@ func parsePanel(data []byte) (map[string]Package, error) {
 	}
 	return packs, nil
 }
+
+var msiTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = 25 * time.Second
+	return t
+}()
+
 func request(ctx context.Context, raw string) (*http.Response, error) {
 	if raw != panelURL && raw != biosURL && !allowedZIP(raw) && !biosPath.MatchString(raw) {
 		return nil, errors.New("origem fora da lista MSI")
@@ -200,7 +207,7 @@ func request(ctx context.Context, raw string) (*http.Response, error) {
 		req.Header.Set("Accept", "application/json")
 	}
 	req.Header.Set("Referer", strings.Split(supportURL, "#")[0])
-	cl := http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	cl := http.Client{Transport: msiTransport, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if raw == panelURL || raw == biosURL || len(via) > 3 || (!allowedZIP(r.URL.String()) && !biosPath.MatchString(r.URL.String())) || (biosPath.MatchString(raw) != biosPath.MatchString(r.URL.String())) {
 			return errors.New("redirecionamento bloqueado")
 		}

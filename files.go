@@ -65,7 +65,11 @@ func copyChecked(ctx context.Context, in io.Reader, path string, p Package, noti
 				return err
 			}
 			if time.Since(last) > 350*time.Millisecond {
-				notify(fmt.Sprintf("A transferir %s  ·  %.1f MB", p.Title, float64(total)/1e6))
+				if p.Size > 0 {
+					notify(fmt.Sprintf("A transferir %s  ·  %.1f MB  ·  %d%%", p.Title, float64(total)/1e6, min(int64(99), total*100/p.Size)))
+				} else {
+					notify(fmt.Sprintf("A transferir %s  ·  %.1f MB", p.Title, float64(total)/1e6))
+				}
 				last = time.Now()
 			}
 		}
@@ -172,6 +176,35 @@ func extract(ctx context.Context, file, root string, bios bool) error {
 	}
 	return nil
 }
+
+// Only retain MSI driver archives with a hash from the live catalog.
+// Recheck the bytes in a fresh private staging directory on every use.
+func cachedArchive(p Package, dir string) string {
+	if !allowedZIP(p.URL) || p.Key == "bios" || !valid(p.Version) || len(p.SHA) != 64 || !shaPattern.MatchString(p.SHA) || !rx("^[a-z0-9]+$").MatchString(p.Key) {
+		return ""
+	}
+	return filepath.Join(dir, p.Key+"-"+p.Version+"-"+p.SHA[:12]+".zip")
+}
+func reuseVerified(ctx context.Context, archive, target string, p Package, notify Notify) bool {
+	if archive == "" {
+		return false
+	}
+	st, err := os.Lstat(archive)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 2<<30 {
+		return false
+	}
+	in, err := os.Open(archive)
+	if err != nil {
+		return false
+	}
+	defer in.Close()
+	notify("A validar o ZIP guardado de " + p.Title)
+	if err = copyChecked(ctx, in, target, p, func(string) {}); err != nil {
+		notify("O ZIP guardado não foi validado. A pedir uma cópia à MSI.")
+		return false
+	}
+	return true
+}
 func prepare(ctx context.Context, p Package, dir string, notify Notify) (string, error) {
 	if p.Key == "bios" && !biosPath.MatchString(p.URL) || p.Key != "bios" && !allowedZIP(p.URL) {
 		return "", errors.New("ficheiro fora do catálogo")
@@ -188,22 +221,32 @@ func prepare(ctx context.Context, p Package, dir string, notify Notify) (string,
 			os.RemoveAll(work)
 		}
 	}()
-	resp, err := request(ctx, p.URL)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
 	zipFile := filepath.Join(work, "MSI.zip")
-	if err = copyChecked(ctx, resp.Body, zipFile, p, notify); err != nil {
-		return "", err
+	archive := cachedArchive(p, dir)
+	reused := reuseVerified(ctx, archive, zipFile, p, notify)
+	if !reused {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		resp, err := request(ctx, p.URL)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		if err = copyChecked(ctx, resp.Body, zipFile, p, notify); err != nil {
+			return "", err
+		}
 	}
 	notify("SHA-256 confirmado. A extrair " + p.Title + "…")
 	root := filepath.Join(work, "MSI")
 	if err = extract(ctx, zipFile, root, p.Key == "bios"); err != nil {
 		return "", err
 	}
-	// Leave only the verified contents on disk.
-	os.Remove(zipFile)
+	// Link without replacing an existing file. On non-NTFS volumes preserve
+	// the original ZIP beside the freshly extracted directory.
+	if p.Key == "bios" || reused || (archive != "" && os.Link(zipFile, archive) == nil) {
+		os.Remove(zipFile)
+	}
 	ok = true
 	return root, nil
 }

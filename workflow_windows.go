@@ -173,18 +173,43 @@ func refreshRow(inv Inventory, r Row) (Row, error) {
 	}
 	return Row{}, fmt.Errorf("o dispositivo ou a versão mudou. Volta a verificar")
 }
-func operate(ctx context.Context, owner uintptr, rows []Row, apply bool, note Notify) batchResult {
+func downloads(ctx context.Context, dir string, note Notify, progress progressFn) fetchFn {
+	return func(r Row) (string, error) {
+		message := func(s string) {
+			switch {
+			case strings.HasPrefix(s, "A transferir "):
+				parts := strings.Split(s, "  ·  ")
+				if len(parts) > 1 {
+					progress(r.Key, "A transferir "+parts[len(parts)-1])
+				}
+			case strings.HasPrefix(s, "A validar o ZIP"):
+				progress(r.Key, "A verificar ZIP")
+			case strings.HasPrefix(s, "A aguardar"):
+				progress(r.Key, "A repetir")
+			case strings.HasPrefix(s, "A tentar o segundo"):
+				progress(r.Key, "MSI · servidor 2")
+			case strings.Contains(s, "extrair"):
+				progress(r.Key, "A extrair")
+			case strings.Contains(s, "assinatura"):
+				progress(r.Key, "A verificar")
+			}
+			note(s)
+		}
+		get := func(candidate Row) (string, error) {
+			if candidate.Key == "nvidia" || candidate.Key == "amd" {
+				return downloadGPU(ctx, candidate.Package, dir, message, signGPU)
+			}
+			return prepare(ctx, candidate.Package, dir, message)
+		}
+		return fetchRetry(ctx, r, message, get, 2*time.Second, 5*time.Second)
+	}
+}
+func operate(ctx context.Context, owner uintptr, rows []Row, apply bool, note Notify, progress progressFn) batchResult {
 	dir, e := outputDir()
 	if e != nil {
-		return batchResult{text: e.Error()}
+		return batchResult{text: e.Error(), failed: len(rows)}
 	}
-	download := func(r Row) (string, error) {
-		if r.Key == "nvidia" || r.Key == "amd" {
-			return downloadGPU(ctx, r.Package, dir, note, signGPU)
-		}
-		return prepare(ctx, r.Package, dir, note)
-	}
-	fetch := func(r Row) (string, error) { return fetchRetry(ctx, r, note, download, 2*time.Second, 5*time.Second) }
+	fetch := downloads(ctx, dir, note, progress)
 	applyOne := func(r Row, root string) installResult {
 		note("A confirmar o hardware para " + r.Name + "…")
 		now, err := inventory(ctx)
@@ -198,7 +223,7 @@ func operate(ctx context.Context, owner uintptr, rows []Row, apply bool, note No
 		note("A validar as assinaturas e a pedir a instalação de " + r.Name + "…")
 		return install(ctx, owner, fresh, root, now)
 	}
-	return batch(ctx, rows, dir, apply, note, fetch, applyOne)
+	return batch(ctx, rows, dir, apply, note, fetch, applyOne, progress)
 }
 
 func saveResult(summary string) (string, error) {

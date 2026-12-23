@@ -4,7 +4,15 @@
 
 Projeto iniciado por **Tiago · [1987ODIN](https://github.com/1987ODIN) / CrowMakes**. O código original está sob [licença MIT](LICENSE). Podes modificar, redistribuir e publicar a tua versão, mantendo o aviso de autoria e a licença. Os componentes de terceiros mantêm as [respetivas licenças](THIRD_PARTY.txt).
 
-**Estado da versão 0.1.1** — experimental. Testes com catálogos, arquivos e dispositivos simulados. A gravação da BIOS fica sempre a cargo do utilizador no M-FLASH. Faltam ensaios de instalação na placa física.
+**Estado da versão 0.1.2** — experimental. Testes com catálogos, arquivos e dispositivos simulados. A gravação da BIOS fica sempre a cargo do utilizador no M-FLASH. Faltam ensaios de instalação na placa física.
+
+## Novidades da versão 0.1.2
+
+- **Marcar atualizações** (tecla **A**) seleciona todos os drivers elegíveis, incluindo os opcionais. Revê a lista antes de confirmar. Podes desmarcar qualquer linha.
+- O número em **Só transferir** conta todos os pacotes escolhidos. O número em **Instalar** conta apenas os drivers elegíveis. Se marcares o GNA, o Serial IO e um Chipset com «Ver pacote», por exemplo, a aplicação pode transferir os três e instalar os dois primeiros. A caixa de confirmação separa os dois grupos.
+- Até três transferências decorrem em paralelo. Os pacotes grandes são processados um de cada vez. A instalação avança por ordem, com a rede no fim. Um pacote que falhe fica de fora e os restantes continuam. A coluna **Operação** acompanha cada linha. «Transferido» indica que os ficheiros estão preparados. «Confirmado» indica que foi possível ler a versão ativa após o pedido de instalação.
+- **Abrir pasta** (tecla **P**) mostra os ficheiros. O DriverPilot conserva o ZIP dos drivers MSI. Se voltares a pedir o mesmo pacote, verifica de novo o SHA-256 indicado pela MSI antes de extrair uma cópia nova. Em volumes sem suporte para ligações físicas, o ZIP fica junto da subpasta MSI e pode ser necessária uma nova transferência. A BIOS não usa esta função.
+- Quando a ligação a download.msi.com falha, a aplicação tenta obter o mesmo ficheiro em download-2.msi.com. Mantém a verificação de integridade do catálogo original. Um erro de DNS indica que o Windows não localizou o servidor. Usa **R** para ver o resultado e tenta novamente quando houver ligação.
 
 ## Novidades da versão 0.1.1
 
@@ -18,7 +26,7 @@ Projeto iniciado por **Tiago · [1987ODIN](https://github.com/1987ODIN) / CrowMa
 
 1. Obtém o ZIP **CrowMakes-DriverPilot-Windows-x64** em [Actions](https://github.com/1987ODIN/CrowMakes-DriverPilot/actions/workflows/windows.yml), na secção **Artifacts** de uma execução concluída com êxito. O GitHub pode pedir início de sessão. Extrai o ZIP da aplicação e abre **CrowMakes-DriverPilot.exe** numa pasta com permissão de escrita. Para criar o executável a partir do código, consulta «Compilar» abaixo.
 2. A verificação começa automaticamente. Confirma o modelo no topo da janela. A aplicação consulta os fabricantes por HTTPS. Não envia o inventário completo nem os números de série. As consultas da gráfica incluem o modelo ou o identificador de produto necessário para obter o pacote.
-3. Marca os drivers pretendidos. **Só transferir** verifica e extrai os pacotes. **Instalar seleção** pede confirmação, transfere os ficheiros, verifica a compatibilidade e solicita a instalação ao Windows. O Windows pode pedir autorização por driver. Guarda o trabalho antes de avançar. A rede ou o ecrã podem desligar-se por breves instantes.
+3. Marca os drivers pretendidos. **Só transferir** verifica e extrai os pacotes. **Instalar** pede confirmação, transfere os ficheiros, verifica a compatibilidade e solicita a instalação ao Windows. O Windows pode pedir autorização por driver. Guarda o trabalho antes de avançar. A rede ou o ecrã podem desligar-se por breves instantes.
 4. Usa **Verificar agora** para confirmar as versões, especialmente após um reinício. **Relatório** cria um TXT local com os resultados. Os pacotes e os relatórios ficam em **DriverPilot-Dados**, junto ao programa ou em Transferências se a pasta não permitir escrita. Podes apagar essa pasta após a utilização. Não publiques relatórios pessoais no repositório.
 
 O executável de teste não tem assinatura de distribuição. Podes rever o código e compilá-lo localmente. Mantém as proteções do Windows ativas.
@@ -75,7 +83,7 @@ go vet ./...
 go build -trimpath -ldflags="-s -w -H=windowsgui" -o CrowMakes-DriverPilot.exe .
 ~~~
 
-Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. Os testes de integração usam modelos de exemplo. No GitHub consultam os catálogos oficiais e verificam em pastas temporárias os pacotes Ethernet, Serial IO e GNA e a imagem da BIOS. Não executam instaladores nem escrevem em pens. Um serviço indisponível fica assinalado como teste ignorado. O teste opcional de pacotes gráficos transfere vários GB para uma pasta temporária e verifica os ficheiros sem os executar. Para o pedir, usa a variável de ambiente DRIVERPILOT_CHECK_GRAPHICS=1 nos testes de Windows ou inclui [check-video] na mensagem de um commit em main.
+Os testes normais usam dados simulados. A verificação do Windows no GitHub lê apenas os dispositivos da máquina de teste, valida a sintaxe dos scripts e abre a janela. Os testes de integração usam modelos de exemplo. No GitHub consultam os catálogos oficiais e verificam em pastas temporárias os pacotes Ethernet, Serial IO e GNA e a imagem da BIOS. Não executam instaladores nem escrevem em pens. O teste de seleção mista usa quatro pacotes reais da MSI, verifica os ZIP e os INF e simula apenas os pedidos de instalação. Os testes opcionais identificam os serviços indisponíveis. O teste opcional de pacotes gráficos transfere vários GB para uma pasta temporária e verifica os ficheiros sem os executar. Para o pedir, usa a variável de ambiente DRIVERPILOT_CHECK_GRAPHICS=1 nos testes de Windows ou inclui [check-video] na mensagem de um commit em main.
 
 ## Referências
 
