@@ -135,17 +135,61 @@ func TestGraphicsArchives(t *testing.T) {
 				t.Errorf("SERVICO %s correspondência: %v", card.Name, err)
 				return
 			}
-			bin, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.CommandContext(ctx, bin, "-test.run=^TestVerifyIsolatedCatalog$")
-			cmd.Env = append(os.Environ(), "DRIVERPILOT_CATALOG_CHILD=1", "DRIVERPILOT_TEST_INF="+inf, "DRIVERPILOT_TEST_CAT="+cat)
-			if result, e := cmd.CombinedOutput(); e != nil {
-				t.Errorf("SERVICO %s assinatura: %v %s", card.Name, e, result)
-				return
-			}
+			validateCatalog(t, ctx, inf, cat)
 			t.Logf("CATALOGO vídeo %s %s validado %s", card.Name, r.New, filepath.Base(inf))
 		})
+	}
+}
+
+func validateCatalog(t *testing.T, ctx context.Context, inf, cat string) {
+	t.Helper()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, bin, "-test.run=^TestVerifyIsolatedCatalog$")
+	cmd.Env = append(os.Environ(), "DRIVERPILOT_CATALOG_CHILD=1", "DRIVERPILOT_TEST_INF="+inf, "DRIVERPILOT_TEST_CAT="+cat)
+	if result, e := cmd.CombinedOutput(); e != nil {
+		t.Fatalf("SERVICO %s assinatura: %v %s", filepath.Base(inf), e, result)
+		return
+	}
+}
+
+func TestReadableResult(t *testing.T) {
+	i := mockPC()
+	i.Memory = []DIMM{{Slot: "A2", Kind: 34, Capacity: 16 << 30, Configured: 5600}}
+	i.BIOSDate = "13/03/2026"
+	r := Row{Key: "lan", Driver: i.Devices[0], Name: "Ethernet", Current: i.Devices[0].Version, New: "2.1.5.10", Status: "Windows manteve"}
+	if activeVersion(i, r) != r.Current {
+		t.Fatal("wrong version")
+	}
+	other := r
+	other.Driver.IDs = []string{"PCI\\VEN_8086&DEV_125C"}
+	if activeVersion(i, other) != "" {
+		t.Fatal("wrong hardware")
+	}
+	msg := pnputilResult(259, r.Current, r.New).text
+	file, e := report(View{Inv: i, Rows: []Row{r}}, msg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer os.Remove(file)
+	b, e := os.ReadFile(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, expected := range []string{"DDR5-5600", "7E07vMA", "259", "13/03/2026", "Ethernet", "Windows manteve"} {
+		if !strings.Contains(string(b), expected) {
+			t.Fatal(expected)
+		}
+	}
+	path, e := saveResult(msg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer os.Remove(path)
+	b, e = os.ReadFile(path)
+	if e != nil || !strings.Contains(string(b), msg) {
+		t.Fatal(e)
 	}
 }

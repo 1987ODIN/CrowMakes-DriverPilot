@@ -47,9 +47,7 @@ func TestPackageLayouts(t *testing.T) {
 				if err != nil {
 					t.Fatalf("SERVICO %s %s: %v", key, id, err)
 				}
-				if err = verifyINF(inf, cat); err != nil {
-					t.Fatal(err)
-				}
+				validateCatalog(t, ctx, inf, cat)
 				t.Logf("CATALOGO %s %s assinado %s", key, pkg.Version, filepath.Base(inf))
 			}
 			count := 0
